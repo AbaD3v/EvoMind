@@ -2,7 +2,7 @@ import { completeHfLogin, readHfSession, signOutFromHf, startHfLogin } from "./h
 import { renderHtmlCard } from "./card-preview.mjs";
 import { streamSpaceEvents } from "./space-events.mjs";
 import { classifyRequestError } from "./request-errors.mjs";
-import { renderMarkdown, renderCodeBlock } from "./answer-content.mjs";
+import { isTableResult, renderTableResult, renderMarkdown, renderCodeBlock } from "./answer-content.mjs";
 import { createToolLibrary } from "./tool-library.mjs";
 import { createResultsWorkspace } from "./results-workspace.mjs";
 
@@ -17,6 +17,7 @@ const TURN_STATUS = {
   solving: "Решаю задачу…",
   tools: "Работаю с инструментами…",
   ready: "Ответ готов",
+  clarification: "Нужно уточнение",
   error: "Не удалось завершить запрос",
   cancelled: "Запрос остановлен",
 };
@@ -187,7 +188,7 @@ function shouldOpenWork(turn) {
 
 function renderTurnStatus(turn) {
   const { status, statusIcon, statusLabel } = views.get(turn.id);
-  const state = turn.answer ? (turn.answer.cancelled ? "cancelled" : turn.answer.ok ? "ready" : "error") : turn.progress?.state ?? "connecting";
+  const state = turn.answer ? (turn.answer.cancelled ? "cancelled" : turn.answer.needsInput ? "clarification" : turn.answer.ok ? "ready" : "error") : turn.progress?.state ?? "connecting";
   const label = (turn.answer ? null : turn.progress?.label) ?? TURN_STATUS[state];
   if (statusLabel.textContent !== label) statusLabel.textContent = label;
   status.dataset.state = state;
@@ -457,7 +458,7 @@ function renderWebResult(result) {
 
 function renderAnswer(turn) {
   const { assistant, status, panel, reply, actions, work } = views.get(turn.id);
-  const { text, ok, presentation, guestQuota, webResult, error, cancelled } = turn.answer;
+  const { text, ok, presentation, guestQuota, webResult, tableResult, toolNote, error, cancelled } = turn.answer;
   const fencedCode = /\n{2}````python\n([\s\S]*?)\n````\s*$/;
   const match = text.match(fencedCode);
   const prefix = match ? text.slice(0, match.index).trimEnd() : text;
@@ -465,10 +466,13 @@ function renderAnswer(turn) {
   const sourceNamed = match && prefix.endsWith(sourceLabel);
   const body = sourceNamed ? prefix.slice(0, -sourceLabel.length) : prefix;
   const result = ok && !presentation ? readResult(body) : null;
+  const showTable = ok && isTableResult(tableResult);
   const answerBody = error ? renderError(error, turn)
+    : showTable ? renderTableResult(tableResult)
     : presentation ? renderPresentation(presentation)
     : result ? renderResult(result) : renderMarkdown(body);
   reply.replaceChildren(answerBody);
+  if (showTable && toolNote) reply.append(element("p", "answer-tool-note", toolNote));
   const webView = renderWebResult(webResult);
   if (webView && webResult.type === "web_search") {
     const note = answerBody.querySelector(".answer-tool-note");
@@ -563,7 +567,7 @@ function renderError(error, turn) {
     const retry = element("button", "small-button retry-answer", "Повторить запрос");
     retry.type = "button";
     retry.disabled = Boolean(processing) || hfLoading || !navigator.onLine;
-    retry.onclick = () => { if (!processing && !hfLoading) sendMessage(turn.question); };
+    retry.onclick = () => { if (!processing && !hfLoading) sendMessage(turn.question, turn.requestText); };
     actions.append(retry);
   }
   if (error.login) {
@@ -713,7 +717,7 @@ async function connectForRequest(token, signal) {
   }
 }
 
-async function sendMessage(message) {
+async function sendMessage(message, originalRequest) {
   if (processing || hfLoading || !message.trim() || !navigator.onLine) return;
   if (hfSession && hfSession.expiresAt <= Date.now()) {
     clearHfSession();
@@ -722,7 +726,14 @@ async function sendMessage(message) {
   }
   const token = hfSession?.token;
   const chat = active;
+  const previous = chat.turns.at(-1);
   const turn = { id: crypto.randomUUID(), question: message, steps: [], answer: null };
+  if (originalRequest) {
+    turn.requestText = originalRequest;
+  } else if (previous?.answer?.needsInput) {
+    turn.requestText = [previous.requestText ?? previous.question, "Уточняющий вопрос EvoMind",
+      previous.answer.text, "Ответ пользователя", message].join("\n");
+  }
   const started = performance.now();
   const controller = new AbortController();
   requestController = controller;
@@ -747,7 +758,7 @@ async function sendMessage(message) {
       throw protocolError();
     }
     let retryLabel;
-    const job = streamSpaceEvents(client, message, (budget) => {
+    const job = streamSpaceEvents(client, turn.requestText ?? message, (budget) => {
       retryLabel = `Повторяю с бюджетом ${seconds.format(budget)} с GPU…`;
       setTurnProgress(turn, "waiting", retryLabel);
     }, { signal: controller.signal });
@@ -768,9 +779,16 @@ async function sendMessage(message) {
       if (!update || typeof update.type !== "string") throw protocolError();
       if (update.type === "answer") {
         if (typeof update.text !== "string" || typeof update.ok !== "boolean") throw protocolError();
-        if (update.ok && !update.text.trim() && !update.presentation?.lead?.trim?.() && !renderWebResult(update.web_result)) throw protocolError();
+        if (update.ok && update.table_result !== undefined && !isTableResult(update.table_result)) throw protocolError();
+        if (update.ok && !update.table_result && !update.text.trim() && !update.presentation?.lead?.trim?.() && !renderWebResult(update.web_result)) throw protocolError();
         turn.answer = { text: update.text, ok: update.ok };
-        if (!update.ok) {
+        if (update.ok && update.table_result) {
+          turn.answer.tableResult = update.table_result;
+          if (typeof update.tool_note === "string") turn.answer.toolNote = update.tool_note;
+        }
+        if (!update.ok && update.needs_input === true && update.text.trim()) {
+          turn.answer.needsInput = true;
+        } else if (!update.ok) {
           const failure = classifyRequestError(update.text, { authenticated: Boolean(token), online: navigator.onLine });
           if (failure.kind === "generic") {
             // Agent validation failures are useful feedback, not transport errors.
