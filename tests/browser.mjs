@@ -25,7 +25,8 @@ export const Client = { connect: async () => ({
       {tool_id:'safe',version:1,name:'<img src=x onerror=alert(1)>',description:'Текст инструмента не исполняется как HTML.'}
     ]]};
   },
-  submit: () => {
+  submit: (_endpoint, input) => {
+    window.lastSubmission = input.message;
     window.mockSubmissions = (window.mockSubmissions || 0) + 1;
     const mode = window.replyMode;
     let end;
@@ -34,6 +35,19 @@ export const Client = { connect: async () => ({
       cancel: () => { window.mockCancellations = (window.mockCancellations || 0) + 1; end(); },
       async *[Symbol.asyncIterator]() {
         yield {type:'status',stage:'pending',position:1};
+        if (mode === 'clarify') {
+          yield {type:'data',data:[{type:'answer',ok:false,needs_input:true,text:'Для какой темы сделать таблицу?'}]};
+          return;
+        }
+        if (mode === 'typed') {
+          yield {type:'data',data:[{type:'answer',ok:true,text:'Резервный текст',table_result:{
+            columns:['Студент','Оценка'],rows:[['Алия | **A**','94'],['<em>Аян</em>','82']]}}]};
+          return;
+        }
+        if (mode === 'invalid-table') {
+          yield {type:'data',data:[{type:'answer',ok:true,text:'Сейчас сделаю.',table_result:{columns:['Имя','Оценка'],rows:[['Алия']]}}]};
+          return;
+        }
         if (mode === 'slow') { await waiting; return; }
         if (mode === 'network') { yield {type:'status',stage:'error',message:'Failed to fetch secret-internal-value'}; return; }
         if (mode === 'quota') { yield {type:'status',stage:'error',message:'GPU quota exceeded: 120s requested vs. 0s left'}; return; }
@@ -171,6 +185,28 @@ try {
   await page.waitForFunction(() => document.querySelector('#library').getAttribute('aria-busy') === 'false');
   assert.match(await page.locator('#library-state').innerText(), /пока нет инструментов/);
   await page.keyboard.press('Escape');
+
+  await send('Создай одну таблицу и покажи мне его визуально', 'clarify');
+  await settled();
+  const lastTurn = page.locator('.turn').last();
+  assert.equal(await lastTurn.locator('.turn-status').getAttribute('data-state'), 'clarification');
+  assert.equal(await lastTurn.locator('.error-title').count(), 0);
+  await load();
+  await send('Придумай студентов и оценки', 'typed');
+  await settled();
+  assert.match(await page.evaluate(() => window.lastSubmission), /Создай одну таблицу[\s\S]+Придумай студентов и оценки/);
+  assert.equal(await lastTurn.locator('td').first().textContent(), 'Алия | **A**');
+  assert.equal(await lastTurn.locator('td em,td strong').count(), 0);
+  assert.equal(await lastTurn.locator('td').nth(2).textContent(), '<em>Аян</em>');
+  await lastTurn.locator('.open-result').click();
+  assert.equal(await page.locator('.results-table tbody tr').count(), 2);
+  await page.locator('#results-close').click();
+  await load();
+  assert.equal(await lastTurn.locator('td').first().textContent(), 'Алия | **A**');
+  await send('Покажи другую таблицу', 'invalid-table');
+  await settled();
+  assert.match(await lastTurn.locator('.error-title').innerText(), /прочитать ответ/);
+  assert.equal(await lastTurn.locator('table').count(), 0);
 
   const rendererPage = await context.newPage();
   await rendererPage.goto(base + '/tests/blank.html');

@@ -164,7 +164,15 @@ function tableSpec(lines, start) {
   return { headers, align: separators.map((cell) => cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "left") };
 }
 
-function renderTable(lines, start, spec) {
+export function isTableResult(value) {
+  return Boolean(value && Array.isArray(value.columns) && value.columns.length
+    && value.columns.every((name) => typeof name === "string" && name.trim())
+    && Array.isArray(value.rows)
+    && value.rows.every((row) => Array.isArray(row) && row.length === value.columns.length
+      && row.every((cell) => typeof cell === "string")));
+}
+
+function tableElement(headers, rows, align, writeCell) {
   const wrap = node("div", "markdown-table-wrap");
   wrap.tabIndex = 0;
   wrap.setAttribute("role", "region");
@@ -175,20 +183,33 @@ function renderTable(lines, start, spec) {
     values.forEach((value, index) => {
       const cell = node(header ? "th" : "td");
       if (header) cell.scope = "col";
-      cell.dataset.align = spec.align[index];
-      inline(cell, value); tr.append(cell);
+      cell.dataset.align = align?.[index] ?? "left";
+      writeCell(cell, value);
+      tr.append(cell);
     });
     return tr;
   };
-  head.append(row(spec.headers, true));
+  head.append(row(headers, true));
+  for (const values of rows) body.append(row(values));
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+
+export function renderTableResult(value) {
+  return tableElement(value.columns, value.rows, null, (cell, text) => { cell.textContent = text; });
+}
+
+function renderTable(lines, start, spec) {
+  const rows = [];
   let end = start + 2;
   while (end < lines.length && lines[end].includes("|")) {
     const values = cells(lines[end]);
     if (values.length !== spec.headers.length) break;
-    body.append(row(values)); end++;
+    rows.push(values);
+    end++;
   }
-  table.append(head, body); wrap.append(table);
-  return { element: wrap, end };
+  return { element: tableElement(spec.headers, rows, spec.align, inline), end };
 }
 
 function renderList(lines, start, depth) {
