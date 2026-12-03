@@ -40,6 +40,8 @@ export const Client = { connect: async () => ({
           return;
         }
         if (mode === 'typed') {
+          yield {type:'data',data:[{type:'step',id:'check',title:'Проверяю результат',status:'running',details:[]}]};
+          yield {type:'data',data:[{type:'step',id:'check',title:'Возвращаю результат на исправление',status:'info',details:[]}]};
           yield {type:'data',data:[{type:'answer',ok:true,text:'Резервный текст',table_result:{
             columns:['Студент','Оценка'],rows:[['Алия | **A**','94'],['<em>Аян</em>','82']]}}]};
           return;
@@ -196,6 +198,7 @@ try {
   await settled();
   assert.match(await page.evaluate(() => window.lastSubmission), /Создай одну таблицу[\s\S]+Придумай студентов и оценки/);
   assert.equal(await lastTurn.locator('td').first().textContent(), 'Алия | **A**');
+  assert.equal(await lastTurn.locator('.step[data-status="info"] .step-title').textContent(), 'Возвращаю результат на исправление');
   assert.equal(await lastTurn.locator('td em,td strong').count(), 0);
   assert.equal(await lastTurn.locator('td').nth(2).textContent(), '<em>Аян</em>');
   await lastTurn.locator('.open-result').click();
@@ -203,6 +206,7 @@ try {
   await page.locator('#results-close').click();
   await load();
   assert.equal(await lastTurn.locator('td').first().textContent(), 'Алия | **A**');
+  assert.equal(await lastTurn.locator('.step[data-status="info"] .step-title').textContent(), 'Возвращаю результат на исправление');
   await send('Покажи другую таблицу', 'invalid-table');
   await settled();
   assert.match(await lastTurn.locator('.error-title').innerText(), /прочитать ответ/);
