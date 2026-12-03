@@ -58,7 +58,7 @@ function protocolError() {
 
 function normalizeStep(step) {
   if (!step || !["string", "number"].includes(typeof step.id) || typeof step.title !== "string") return null;
-  return { ...step, status: ["running", "success", "error"].includes(step.status) ? step.status : "running",
+  return { ...step, status: ["running", "info", "success", "error"].includes(step.status) ? step.status : "running",
     details: Array.isArray(step.details) ? step.details.filter((detail) => detail && typeof detail.text === "string")
       .map((detail) => ({ label: typeof detail.label === "string" ? detail.label : "Подробности", text: detail.text, code: Boolean(detail.code) })) : [] };
 }
