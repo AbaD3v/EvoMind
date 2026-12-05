@@ -21,14 +21,14 @@ const LOCAL = document.querySelector('meta[name="evomind-local"]')?.content === 
 const GUEST = !LOCAL && document.querySelector('meta[name="evomind-guest"]')?.content === "true";
 const CAN_STOP = LOCAL && document.querySelector('meta[name="evomind-local-cancel"]')?.content === "true";
 const CAN_RESUME = LOCAL && document.querySelector('meta[name="evomind-local-chat-resume"]')?.content === "true";
-const CAN_INSPECT_TOOLS = LOCAL && document.querySelector('meta[name="evomind-local-tool-details"]')?.content === "true";
-const CAN_RUN_TOOLS = CAN_INSPECT_TOOLS && document.querySelector('meta[name="evomind-local-tool-run"]')?.content === "true";
+const CAN_INSPECT_TOOLS = GUEST || LOCAL && document.querySelector('meta[name="evomind-local-tool-details"]')?.content === "true";
+const CAN_RUN_TOOLS = GUEST || CAN_INSPECT_TOOLS && document.querySelector('meta[name="evomind-local-tool-run"]')?.content === "true";
 const CAN_BACK_UP_TOOLS = LOCAL && document.querySelector('meta[name="evomind-local-tool-backup"]')?.content === "true";
 const CAN_RESTORE_TOOLS = LOCAL && document.querySelector('meta[name="evomind-local-tool-restore"]')?.content === "true";
-const CAN_SAVE_WORKFLOW = LOCAL && document.querySelector('meta[name="evomind-local-compute-workflow"]')?.content === "true";
-const CAN_REFERENCE_EARLIER = LOCAL && document.querySelector('meta[name="evomind-local-earlier-turns"]')?.content === "true";
-const CAN_EDIT_WORKSPACE = LOCAL && document.querySelector('meta[name="evomind-local-editing"]')?.content === "true";
-const CAN_EDIT_UI_CODE = CAN_EDIT_WORKSPACE && document.querySelector('meta[name="evomind-local-ui-code"]')?.content === "true";
+const CAN_SAVE_WORKFLOW = GUEST || LOCAL && document.querySelector('meta[name="evomind-local-compute-workflow"]')?.content === "true";
+const CAN_REFERENCE_EARLIER = GUEST || LOCAL && document.querySelector('meta[name="evomind-local-earlier-turns"]')?.content === "true";
+const CAN_EDIT_WORKSPACE = GUEST || LOCAL && document.querySelector('meta[name="evomind-local-editing"]')?.content === "true";
+const CAN_EDIT_UI_CODE = GUEST || CAN_EDIT_WORKSPACE && document.querySelector('meta[name="evomind-local-ui-code"]')?.content === "true";
 const APPEARANCE_KEY = "evomind.appearance.v1";
 const DEFAULT_APPEARANCE = { accent: "blue", text_size: "normal", spacing: "normal", sidebar_width: "normal", chat_width: "normal" };
 const SPACE = document.querySelector('meta[name="evomind-space"]').content;
@@ -84,6 +84,7 @@ let appearancePreview = null;
 let uiState = { ...uiEditScreen(), revision: null, can_undo: false };
 let uiCodePreview = null;
 let savingUiCode = false;
+let guestUndo;
 const uiAnswerButtons = element("div", "ui-buttons ui-buttons-answer");
 const builtinButtonDefaults = new WeakMap();
 
@@ -843,6 +844,7 @@ function renderUiButtons() {
   if (!CAN_EDIT_UI_CODE) return;
   const targets = { header: byId("ui-buttons-header"), composer: byId("ui-buttons-composer"), answer: uiAnswerButtons };
   const screen = uiCodePreview?.screen ?? uiState;
+  if (!appearancePreview) applyAppearance(document.documentElement, { ...appearance, ...appearancePatch(screen.appearance) });
   renderUiLayout(screen.layout);
   const preview = uiCodePreview?.proposal.button;
   const replacesLibrary = preview?.replaces === "open-library";
@@ -887,7 +889,9 @@ function checkWidgetPreview() {
 document.addEventListener("widget-status", checkWidgetPreview);
 
 function loadUiState(state) {
+  if (GUEST && state.undo_confirmation) guestUndo = { revision: state.revision, token: state.undo_confirmation };
   uiState = { ...state, ...uiEditScreen(state) };
+  if (GUEST) uiState.can_undo = Boolean(uiState.can_undo && guestUndo?.revision === state.revision);
   byId("undo-ui-code").hidden = !uiState.can_undo;
   renderUiButtons();
 }
@@ -920,7 +924,7 @@ function renderUiCodeProposal(proposal, previewWidget) {
   }
   const controls = element("div", "appearance-controls");
   const preview = element("button", "small-button", proposal.changes ? "Предпросмотр правки" : "Опробовать кнопку");
-  const apply = element("button", "small-button primary", "Применить к коду");
+  const apply = element("button", "small-button primary", GUEST ? "Применить для всех" : "Применить к коду");
   const status = element("p", "appearance-status");
   status.setAttribute("role", "status");
   preview.type = apply.type = "button";
@@ -944,12 +948,14 @@ function renderUiCodeProposal(proposal, previewWidget) {
       }
     }
     let screen;
+    let confirmation;
     if (proposal.changes) {
       preview.disabled = true;
       try {
         const current = await localUiButtons("preview", { revision: proposal.revision, changes: proposal.changes });
         if (current.diff !== proposal.diff) throw new Error("Показанный код отличается от рассчитанной правки.");
         screen = uiEditScreen(current.screen);
+        confirmation = current.confirmation;
       } catch (error) {
         status.textContent = error.message;
         return;
@@ -959,7 +965,7 @@ function renderUiCodeProposal(proposal, previewWidget) {
     }
     if (!preview.isConnected) return;
     closeUiCodePreview({ render: false });
-    uiCodePreview = { proposal, toggle: preview, apply, status, screen };
+    uiCodePreview = { proposal, toggle: preview, apply, status, screen, confirmation };
     preview.textContent = "Закрыть предпросмотр";
     preview.setAttribute("aria-pressed", "true");
     apply.disabled = false;
@@ -975,7 +981,8 @@ function renderUiCodeProposal(proposal, previewWidget) {
     apply.disabled = preview.disabled = true;
     try {
       const edit = proposal.changes ? { changes: proposal.changes } : { button: proposal.button };
-      const state = await localUiButtons("apply", { revision: proposal.revision, ...edit, diff: proposal.diff });
+      const state = await localUiButtons("apply", { revision: proposal.revision, ...edit, diff: proposal.diff,
+        ...(GUEST && { confirmation: uiCodePreview?.confirmation }) });
       loadUiState(state);
       closeUiCodePreview();
       status.textContent = "Правка записана в код интерфейса.";
@@ -1188,11 +1195,11 @@ async function sendMessage(message, { preserveDraft = false, retryOf, previewOf 
   }
   const chat = active;
   const draftId = chatDraftId(chat);
-  const previousTurn = LOCAL ? previousLocalTurn(chat, CAN_REFERENCE_EARLIER, retryOf, message) : undefined;
+  const previousTurn = LOCAL || GUEST ? previousLocalTurn(chat, CAN_REFERENCE_EARLIER, retryOf, message, GUEST ? 3 : 2) : undefined;
   const preview = CAN_EDIT_WORKSPACE ? recentEditablePreview(chat, retryOf, previewOf) : undefined;
   const widgetDraft = CAN_EDIT_UI_CODE && openWidgetDraft(uiCodePreview);
   const workspace = CAN_EDIT_WORKSPACE ? {
-    appearance: { ...DEFAULT_APPEARANCE, ...appearance },
+    appearance: { ...DEFAULT_APPEARANCE, ...appearance, ...appearancePatch(uiState.appearance) },
     ...(CAN_EDIT_UI_CODE && { ui_editor: true }),
     ...(widgetDraft && { widget_preview: widgetDraft }),
     ...(preview && { preview, revise_preview: previewOf !== undefined }),
@@ -1233,10 +1240,7 @@ async function runTurn(chat, turn, { previousTurn, workspace, resume = false } =
     if (LOCAL) {
       job = resume ? resumeLocalEvents(turn.id) : streamLocalEvents(message, turn.id, previousTurn, workspace);
     } else if (GUEST) {
-      const end = chat.turns.findIndex((item) => item.id === (turn.retryOf ?? turn.id));
-      const history = chat.turns.slice(0, Math.max(0, end)).filter((item) => item.answer?.ok).slice(-4)
-        .map((item) => ({ question: item.question.slice(0, 1200), answer: item.answer.text.slice(0, 1200) }));
-      job = guestEvents(message, history);
+      job = guestEvents(message, previousTurn, workspace);
     } else {
       const client = await connect(token);
       if (!client.config.dependencies.some((endpoint) => endpoint.api_name === "respond_events")) {
@@ -1434,7 +1438,7 @@ byId("undo-ui-code").onclick = async () => {
   const undo = byId("undo-ui-code");
   undo.disabled = true;
   try {
-    const state = await localUiButtons("undo", { revision: uiState.revision });
+    const state = await localUiButtons("undo", { revision: uiState.revision, ...(GUEST && { confirmation: guestUndo?.token }) });
     closeUiCodePreview();
     loadUiState(state);
     chatMenu.open = false;
@@ -1449,13 +1453,7 @@ conversation.onclick = () => setSidebar(false);
 hfButton.hidden = LOCAL || GUEST;
 if (GUEST) {
   byId("guest-gpu-label").hidden = false;
-  byId("open-library").hidden = true;
-  const examples = ["Объясни, как работает нейросеть.", "Сколько будет 12 × 8?", "Помоги составить план доклада."];
-  for (const [index, button] of [...document.querySelectorAll("[data-example]")].entries()) {
-    if (!examples[index]) continue;
-    button.dataset.prompt = examples[index];
-    button.querySelector(".example-label").textContent = examples[index];
-  }
+
 }
 hfButton.onclick = beginHfLogin;
 hfLogout.onclick = () => {
@@ -1957,8 +1955,8 @@ async function loadLibrary(reference) {
   libraryWarning.hidden = true;
   libraryContent.textContent = "Загружаю библиотеку…";
   try {
-    const client = LOCAL ? null : await connect(readHfSession()?.token);
-    const { tools, unreadable } = LOCAL ? await listLocalTools(CAN_INSPECT_TOOLS)
+    const client = LOCAL || GUEST ? null : await connect(readHfSession()?.token);
+    const { tools, unreadable } = LOCAL || GUEST ? await listLocalTools(CAN_INSPECT_TOOLS)
       : { tools: (await client.predict("/list_tools", [])).data[0], unreadable: 0 };
     if (load !== libraryLoad || !library.open) return;
     libraryTools = tools;
@@ -1971,7 +1969,7 @@ async function loadLibrary(reference) {
     renderLibrary(reference);
   } catch {
     if (load !== libraryLoad || !library.open) return;
-    libraryContent.textContent = LOCAL ? "Не удалось загрузить локальную библиотеку."
+    libraryContent.textContent = LOCAL || GUEST ? "Не удалось загрузить библиотеку с домашнего сервера."
       : "Не удалось загрузить библиотеку. Проверь состояние Space.";
   }
 }
@@ -2157,7 +2155,16 @@ byId("chat-import-form").onsubmit = async (event) => {
 };
 
 selectChat(active);
-if (CAN_EDIT_UI_CODE) localUiButtons().then(loadUiState).catch(() => {});
+async function refreshSharedUi() {
+  if (!CAN_EDIT_UI_CODE || uiCodePreview || savingUiCode) return;
+  const revision = uiState.revision;
+  try {
+    const state = await localUiButtons();
+    if (!uiCodePreview && !savingUiCode && uiState.revision === revision && state.revision !== revision) loadUiState(state);
+  } catch { /* The next visit or focus will retry the home server. */ }
+}
+refreshSharedUi();
+window.addEventListener("focus", refreshSharedUi);
 try {
   if (!LOCAL && !GUEST) hfSession = (await completeHfLogin()) ?? hfSession;
 } catch (error) {

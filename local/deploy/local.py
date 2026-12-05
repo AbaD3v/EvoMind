@@ -79,10 +79,12 @@ def _previous_turn(data):
         return None
     _check_context_turn(previous, CONTEXT_LIMITS, extra=("earlier",))
     earlier = previous.get("earlier", [])
-    if not isinstance(earlier, list) or len(earlier) > 2:
+    if not isinstance(earlier, list) or len(earlier) > 3:
         raise ValueError("Invalid earlier turns")
     for turn in earlier:
         _check_context_turn(turn, EARLIER_CONTEXT_LIMITS)
+    if len(earlier) == 3 and len({turn.get("turn") for turn in earlier}) != 3:
+        raise ValueError("Repeated earlier turn")
     return previous
 
 
@@ -259,6 +261,8 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
                     finished = event["type"] == "answer"
                     if finished:
                         changes = event.pop("ui_button_changes", None)
+                        if ui_revision is not None and event.get("appearance_patch"):
+                            changes = [{"op": "appearance", "patch": event.pop("appearance_patch")}]
                         if changes is not None:
                             try:
                                 event["ui_code_proposal"] = self.ui_buttons.propose_changes(ui_revision, changes)
@@ -740,7 +744,7 @@ def main():
     library = load_library(Path(os.getenv("EVOMIND_LOCAL_DIR") or local_data / "EvoMind" / "local"), model_dir)
     with create_server(generate, library, args.port, tailscale_host=args.tailscale_host) as server, ExitStack() as stack:
         try:
-            stack.enter_context(public_chat(generate, server.RequestHandlerClass.keywords["requests"]))
+            stack.enter_context(public_chat(server.server_port))
         except (OSError, ValueError) as error:
             print(f"Публичный чат недоступен: {error}", flush=True)
         url = f"http://{HOST}:{server.server_port}/"

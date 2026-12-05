@@ -58,7 +58,7 @@ def publish_address(program, key, port, stop):
 
 
 @contextmanager
-def public_chat(generate, requests):
+def public_chat(local_port):
     folder = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local/share") / "EvoMind/guest-host"
     key_path = folder / "host.key"
     if not key_path.is_file() or os.getenv("EVOMIND_PUBLIC_CHAT") == "0":
@@ -68,7 +68,7 @@ def public_chat(generate, requests):
     key = key_path.read_bytes()
     if not program.is_file() or len(key) != 32:
         raise ValueError("Проверь cloudflared.exe и host.key в " + str(folder))
-    with guest_server(generate, requests) as server:
+    with guest_server(local_port) as server:
         stop = server.jobs.stopped
         serving = Thread(target=server.serve_forever, daemon=True)
         worker = Thread(target=server.jobs.run, daemon=True)

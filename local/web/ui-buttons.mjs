@@ -34,7 +34,7 @@ export function uiEditScreen(value) {
     return [[id, entry]];
   }));
   return { buttons: Array.isArray(value?.buttons) ? value.buttons.map(uiButton).filter(Boolean) : [], overrides,
-    layout: uiLayout(value?.layout) };
+    appearance: value?.appearance ?? {}, layout: uiLayout(value?.layout) };
 }
 
 export function uiCodeProposal(value) {
@@ -45,7 +45,7 @@ export function uiCodeProposal(value) {
   }
   const common = { revision: value.revision, file: value.file, diff: value.diff };
   if (Array.isArray(value.changes) && value.changes.length > 0 && value.changes.length <= 5 &&
-      value.changes.every((change) => ["add", "update", "remove", "add_block", "move_block", "remove_block"].includes(change?.op))) {
+      value.changes.every((change) => ["add", "update", "remove", "add_block", "move_block", "remove_block", "appearance"].includes(change?.op))) {
     if (value.changes.some((edit) => edit.block?.type === "widget" && !uiLayout({ blocks: [edit.block] }).blocks.length)) {
       return undefined;
     }

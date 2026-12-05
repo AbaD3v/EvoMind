@@ -3,7 +3,8 @@ from unittest.mock import Mock
 
 import torch
 
-from deploy.guest_chat import conversation
+from deploy.guest_chat import chat_input
+from evomind.catalog import direct_messages
 from evomind.generation import StructuredQwen
 
 
@@ -19,8 +20,9 @@ class GuestReplyTests(unittest.TestCase):
         qwen.tokenizer.apply_chat_template.return_value.to.return_value = prompt
         qwen.model.generate.return_value = torch.tensor([[11, 12, 13, 27, 28, 2]])
         qwen.tokenizer.decode.return_value = "  Лунная пенка\n"
-        messages = conversation({"message": "Дай название для кофейни.",
+        submitted = chat_input({"message": "Дай название для кофейни.",
                                  "history": [{"question": "Где она?", "answer": "На Луне."}]})
+        messages = direct_messages(submitted["message"], submitted["previous_turn"])
         self.assertEqual(qwen.reply(messages), "Лунная пенка")
         self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
         self.assertNotIn("поле text", messages[0]["content"])

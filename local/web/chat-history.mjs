@@ -348,12 +348,12 @@ function referencedTurns(question) {
   return turns;
 }
 
-export function previousLocalTurn(chat, includeEarlier, beforeTurnId, question = "") {
+export function previousLocalTurn(chat, includeEarlier, beforeTurnId, question = "", maxEarlier = 2) {
   const end = beforeTurnId === undefined ? chat.turns.length : chat.turns.findIndex((turn) => turn.id === beforeTurnId);
   if (end < 1) return undefined;
   if (!includeEarlier) return contextTurn(chat.turns[end - 1], CONTEXT_LIMITS);
   const recent = [];
-  for (let index = end - 1; index >= 0 && recent.length < 3; index -= 1) {
+  for (let index = end - 1; index >= 0 && recent.length <= maxEarlier; index -= 1) {
     const context = contextTurn(chat.turns[index], recent.length ? EARLIER_CONTEXT_LIMITS : CONTEXT_LIMITS);
     if (context) recent.push({ turn: index + 1, ...context });
   }
@@ -364,10 +364,10 @@ export function previousLocalTurn(chat, includeEarlier, beforeTurnId, question =
     if (turn >= previous.turn) continue;
     const context = contextTurn(chat.turns[turn - 1], EARLIER_CONTEXT_LIMITS);
     if (context) selected.set(turn, { turn, ...context });
-    if (selected.size === 2) break;
+    if (selected.size === maxEarlier) break;
   }
   for (const context of earlier) {
-    if (selected.size === 2) break;
+    if (selected.size === maxEarlier) break;
     selected.set(context.turn, context);
   }
   if (selected.size) previous.earlier = [...selected.values()].sort((a, b) => a.turn - b.turn);

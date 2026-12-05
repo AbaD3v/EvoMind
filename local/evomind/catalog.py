@@ -7,7 +7,7 @@ from typing import Callable
 from jsonschema import Draft202012Validator, ValidationError
 from pydantic_monty import Monty
 
-from evomind.agent import TOOL_ERRORS, Contract, Library, answer_direct, list_saved_tools, solve
+from evomind.agent import TOOL_ERRORS, Contract, Library, answer_direct, list_saved_tools, revise_saved_tool, solve
 from evomind.arithmetic import REQUEST as ARITHMETIC_REQUEST, solve_expression
 from evomind.card_design import CardDesignError, render_portfolio, revise_card
 from evomind.demo import CONTRACT as PURCHASE, SYSTEM, lots
@@ -199,6 +199,15 @@ def _tool_call_schema(card):
         schema["properties"]["result_path"] = RESULT_PATH
     schema["required"].extend(fields)
     return schema
+
+
+def direct_messages(question, previous):
+    messages = [{"role": "system", "content": "Ты EvoMind. Ответь на языке пользователя в запрошенном формате."}]
+    if previous:
+        for turn in [*previous.get("earlier", []), previous]:
+            messages.extend([{"role": "user", "content": turn["question"]},
+                             {"role": "assistant", "content": turn["answer"]}])
+    return [*messages, {"role": "user", "content": question}]
 
 
 def _with_previous_turn(question, previous_turn):
@@ -611,6 +620,18 @@ def route(question, generate, operations, events, *, saved_tools=(), can_create=
                        for field in ("question", "answer") if isinstance(turn.get(field), str))
     all_compute = [tool for tool in saved_tools if tool.get("kind") != "web_workflow"]
     compute_cards = select_tool_cards(all_compute, question, ROUTE_TOOL_LIMIT, context=context, narrow_named=True)
+    if interactive and TOOL_REFERENCE.search(question) and re.search(
+        r"\b(?:измени|доработай|перепиши|исправь|обнови|оптимизируй|refactor|rewrite|update|modify)\b", question, re.I
+    ):
+        editable = [card for card in compute_cards if card.get("kind") != "compute_workflow"]
+        for card in editable:
+            ref = {"type": "object", "additionalProperties": False, "required": ["tool_id", "version"],
+                   "properties": {k: {"const": card[k]} for k in ("tool_id", "version")}}
+            choices.append(_route_schema("revise_tool", ref))
+        if editable:
+            descriptions["revise_tool"] = {"задача": "Доработать реализацию сохранённого инструмента с проверками.",
+                                           "tools": [_routing_card(card) for card in editable]}
+            instructions += " При явной просьбе изменить код существующей функции выбери revise_tool с её идентификатором."
     if interactive and not (create_requested or catalog_requested or detail_requested):
         callable_tools = [*compute_cards, *COMPUTE_CARDS]
         choices.extend(_tool_call_schema(card) for card in callable_tools)
@@ -888,6 +909,18 @@ def run_catalog(generate, directory, library_path, questions=None, metadata=None
                         item.update(status="passed", web_result=preview, answer="Подготовил портфолио.")
                     output(item["answer"])
                     continue
+                if name == "revise_tool":
+                    try:
+                        tool = revise_saved_tool(generate, system, model_question, Library(library_path),
+                                                 selection["arguments"], pool, item["events"])
+                    except TOOL_ERRORS as error:
+                        item.update(status="verification_rejected", answer=str(error)[:300])
+                    else:
+                        item.update(status="passed", inspected_tool=tool,
+                                    answer=f"Обновил {tool['name']} до v{tool['version']}. "
+                                           f"Пройдено проверок: {len(tool['checks'])}.")
+                    output(item["answer"])
+                    continue
                 if name == "tool_call":
                     try:
                         item.update(run_tool_call(selection, Library(library_path), pool, item["events"]))
@@ -926,6 +959,13 @@ def run_catalog(generate, directory, library_path, questions=None, metadata=None
                             item.update(status="verification_rejected",
                                         answer="Создание остановлено до сохранения. Нужен проверенный план.")
                             output(item["answer"])
+                            continue
+                        if hasattr(generate, "reply") and name == "direct_answer":
+                            text = generate.reply(direct_messages(question, previous_turn))
+                            if not text.strip():
+                                raise ValueError("Модель вернула пустой ответ.")
+                            item.update(status="answered_directly", answer=text)
+                            output(text)
                             continue
                         reply = answer_direct(model_question, generate=generate, system=system, events=item["events"])
                         if reply["action"] == "ANSWER":

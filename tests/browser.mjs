@@ -25,6 +25,11 @@ try {
     assert.equal(new URL(req.url()).searchParams.get("ticket"), ticket);
     return route.fulfill({ json: { state: "done", text: "Получилось 14." } });
   });
+  await page.route("**/api/workspace?**", (route) => {
+    const path = new URL(route.request().url()).searchParams.get("route");
+    return route.fulfill({ json: path === "/api/tools" ? { tools: [], unreadable: 0 }
+      : { buttons: [], overrides: {}, revision: "0".repeat(64), can_undo: false } });
+  });
   await page.goto(base);
   await page.locator("#question").fill("Удвой 7");
   await page.locator("#send").click();
@@ -34,7 +39,10 @@ try {
   await page.locator("#question").fill("А теперь утрой");
   await page.locator("#send").click();
   await page.locator("#thread").getByText("Получилось 14.", { exact: true }).nth(1).waitFor();
-  assert.deepEqual(submissions[1].history, [{ question: "Удвой 7", answer: "Получилось 14." }]);
+  assert.equal(submissions[1].previous_turn.question, "Удвой 7");
+  assert.equal(submissions[1].previous_turn.answer, "Получилось 14.");
+  assert.equal(submissions[1].workspace.ui_editor, true);
+  assert.equal(await page.locator("#open-library").isVisible(), true);
   assert.deepEqual(errors, []);
   console.log("Anonymous mobile chat and follow-up passed");
 } finally {

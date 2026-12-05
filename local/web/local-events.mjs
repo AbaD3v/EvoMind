@@ -26,10 +26,20 @@ export async function* resumeLocalEvents(requestId) {
   yield* readLocalResponse(response);
 }
 
+function workspaceUrl(path) {
+  const guest = globalThis.document?.querySelector('meta[name="evomind-guest"]')?.content === "true"
+    && globalThis.document?.querySelector('meta[name="evomind-local"]')?.content !== "true";
+  if (!guest) return path;
+  const [route, search] = path.split("?");
+  const params = new URLSearchParams(search);
+  params.set("route", route);
+  return "/api/workspace?" + params;
+}
+
 export async function localUiButtons(action, data) {
   const options = action ? { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data) } : {};
-  const response = await fetch(action ? `/api/ui-buttons/${action}` : "/api/ui-buttons", options);
+  const response = await fetch(workspaceUrl(action ? `/api/ui-buttons/${action}` : "/api/ui-buttons"), options);
   const result = await response.json();
   if (!response.ok) throw new LocalChatError(result.error || "Нет доступа к правкам интерфейса.", response.status);
   return result;
@@ -61,7 +71,7 @@ export async function stopLocalRequest(requestId) {
 export async function listLocalTools(includeBuiltins = false) {
   const query = new URLSearchParams({ diagnostics: "1" });
   if (includeBuiltins) query.set("include", "builtin");
-  const response = await fetch(`/api/tools?${query}`);
+  const response = await fetch(workspaceUrl(`/api/tools?${query}`));
   if (!response.ok) throw new Error("Не удалось загрузить локальную библиотеку.");
   const payload = await response.json();
   return Array.isArray(payload) ? { tools: payload, unreadable: 0 } : payload;
@@ -87,7 +97,7 @@ export async function restoreLibraryBackup(file) {
 
 export async function readLocalTool(toolId, version) {
   const query = new URLSearchParams({ id: toolId, version });
-  const response = await fetch(`/api/tool?${query}`);
+  const response = await fetch(workspaceUrl(`/api/tool?${query}`));
   if (response.status === 404) throw new Error("Версия инструмента недоступна. Открой библиотеку заново.");
   if (!response.ok) throw new Error("Не удалось загрузить инструмент.");
   return response.json();
@@ -95,7 +105,7 @@ export async function readLocalTool(toolId, version) {
 
 export async function runLocalTool(toolId, version, body) {
   const query = new URLSearchParams({ id: toolId, version });
-  const response = await fetch(`/api/tool/run?${query}`, {
+  const response = await fetch(workspaceUrl(`/api/tool/run?${query}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body,
@@ -108,7 +118,7 @@ export async function runLocalTool(toolId, version, body) {
 }
 
 export async function saveLocalWorkflow(name, body) {
-  const response = await fetch(`/api/workflow?${new URLSearchParams({ name })}`, {
+  const response = await fetch(workspaceUrl(`/api/workflow?${new URLSearchParams({ name })}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body,

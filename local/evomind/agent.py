@@ -101,6 +101,21 @@ class Library:
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("INSERT INTO tools VALUES (?, ?)", (operation, compact(tool)))
 
+    def save_revision(self, original, updated):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            for operation, raw in db.execute("SELECT operation, record FROM tools WHERE operation NOT LIKE '@revision:%'"):
+                current = readable_tool_record(raw)
+                if current is None or current["tool_id"] != original["tool_id"]:
+                    continue
+                if current != original:
+                    break
+                archive = f"@revision:{current['tool_id']}:{current['version']}"
+                db.execute("INSERT INTO tools VALUES (?, ?)", (archive, raw))
+                db.execute("UPDATE tools SET record=? WHERE operation=?", (compact(updated), operation))
+                return
+            raise ValueError("Инструмент уже изменился. Открой актуальную версию.")
+
     def seed(self, previous):
         uri = previous.resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as source:
@@ -112,7 +127,7 @@ class Library:
 
     def search(self, query, contract=None, limit=5, *, exclude_candidate=None):
         with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute("SELECT operation, record FROM tools ORDER BY operation").fetchall()
+            rows = db.execute("SELECT operation, record FROM tools WHERE operation NOT LIKE '@revision:%' ORDER BY operation").fetchall()
         words = _words(query)
         matches = []
         for key, raw in rows:
@@ -148,7 +163,7 @@ def read_tool_inventory(path, *, with_schemas=False):
     fields = (*CATALOG_FIELDS, "kind") if with_schemas else PUBLIC_INFO_FIELDS
     uri = path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
-        for (raw,) in db.execute("SELECT record FROM tools ORDER BY operation"):
+        for (raw,) in db.execute("SELECT record FROM tools WHERE operation NOT LIKE '@revision:%' ORDER BY operation"):
             tool = readable_tool_record(raw)
             if tool is None:
                 unreadable += 1
@@ -291,6 +306,31 @@ def _test_tool(turn, action, tool, contract, pool, *, request_case=None):
     turn.observe(action, **_reference(tool), status="tests_failed" if failed else "tests_passed",
                  tests=tests)
     return checks, failed
+
+
+def revise_saved_tool(generate, system, question, library, ref, pool, events):
+    original = library.find_version(ref["tool_id"], ref["version"])
+    if not original or original.get("kind") in ("compute_workflow", "web_workflow", "builtin_web"):
+        raise ValueError("Редактировать можно сохранённую вычислительную функцию.")
+    probes = [(case["arguments"], case["expected"]) for case in original.get("checks", [])
+              if case.get("passed") and isinstance(case.get("arguments"), dict) and "expected" in case]
+    if not probes:
+        raise ValueError("Для этой версии нет сохранённых эталонных проверок.")
+    context = {field: original[field] for field in (*CATALOG_FIELDS, "source")}
+    turn = _Turn(generate, system, question + "\nТекущая реализация: " + compact(context), events)
+    edit = turn.ask("REPAIR_TOOL", "Выполни запрошенную правку Python-функции run(arguments). Сохрани схемы и "
+                    "поведение на прежних тестах. Верни полный исходный код.", **_bound_reference(original))
+    if edit["source"].strip() == original["source"].strip():
+        raise ValueError("Модель вернула прежний код. Новая версия не создана.")
+    candidate = {**original, "source": edit["source"], "version": original["version"] + 1}
+    contract = Contract(original["name"], original["input_schema"], original["output_schema"], probes)
+    checks, failed = _test_tool(turn, "REPAIR_TOOL", candidate, contract, pool)
+    if failed:
+        raise ValueError(f"Правка не прошла проверки ({len(checks) - len(failed)}/{len(probes)}).")
+    candidate["checks"] = checks
+    library.save_revision(original, candidate)
+    turn.observe("SAVE_TOOL", **_reference(candidate), status="saved")
+    return candidate
 
 
 def _create_verified(turn, draft, contract, pool, *, request_case=None):

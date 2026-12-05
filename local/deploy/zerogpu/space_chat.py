@@ -73,6 +73,8 @@ def _updates(message, generate, library, *, include_thinking=False, cancel_event
     stream_plan = getattr(generate, "stream_plan", None) if include_thinking else None
     stream_quick_plan = getattr(generate, "stream_quick_plan", None) if include_thinking else None
     call_model = guarded(generate)
+    if hasattr(generate, "reply"):
+        call_model.reply = generate.reply
     if hasattr(generate, "write_widget"):
         call_model.write_widget = guarded(generate.write_widget)
     if hasattr(generate, "route"):

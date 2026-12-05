@@ -8,7 +8,7 @@ from threading import Lock
 from jsonschema import Draft202012Validator
 
 from evomind.ui_customization import (
-    LIBRARY_REPLACEMENT_BUTTON, UI_ADD_BUTTON, UI_BLOCK, UI_BUILTINS, UI_BUILTIN_FIELDS, UI_MOVABLE_BLOCKS,
+    APPEARANCE_SCHEMA, LIBRARY_REPLACEMENT_BUTTON, UI_ADD_BUTTON, UI_BLOCK, UI_BUILTINS, UI_BUILTIN_FIELDS, UI_MOVABLE_BLOCKS,
     check_widget, ui_edit_changes,
 )
 
@@ -43,6 +43,7 @@ STATE = {"type": "object", "additionalProperties": False, "required": ["buttons"
     "buttons": BUTTONS, "previous": {"anyOf": [BUTTONS, {"type": "null"}]},
     "overrides": OVERRIDES, "previous_overrides": OVERRIDES,
     "layout": LAYOUT, "previous_layout": LAYOUT,
+    "appearance": APPEARANCE_SCHEMA, "previous_appearance": APPEARANCE_SCHEMA,
 }}
 
 
@@ -60,7 +61,8 @@ def _custom_buttons(state):
 
 
 def _screen(state):
-    return {"buttons": state["buttons"], "overrides": state.get("overrides", {}),
+    return {**({"appearance": state["appearance"]} if "appearance" in state else {}),
+            "buttons": state["buttons"], "overrides": state.get("overrides", {}),
             "layout": state.get("layout", DEFAULT_LAYOUT)}
 
 
@@ -93,6 +95,8 @@ def _checked_label(label, kind="Надпись на кнопке"):
 
 def _snapshot(state, buttons, overrides, *, layout=None):
     result = {"buttons": buttons, "previous": state["buttons"]}
+    if state.get("appearance"):
+        result.update(appearance=state["appearance"], previous_appearance=state["appearance"])
     if overrides:
         result["overrides"] = overrides
     if state.get("overrides"):
@@ -208,6 +212,16 @@ class LocalUIButtons:
 
     @staticmethod
     def _with_changes(state, changes):
+        if isinstance(changes, list) and len(changes) == 1 and isinstance(changes[0], dict) and changes[0].get("op") == "appearance":
+            change = changes[0]
+            if change.keys() != {"op", "patch"}:
+                raise ValueError("Нужны параметры оформления.")
+            Draft202012Validator({**APPEARANCE_SCHEMA, "minProperties": 1}).validate(change["patch"])
+            after = _snapshot(state, state["buttons"], state.get("overrides", {}))
+            after["appearance"] = {**state.get("appearance", {}), **change["patch"]}
+            if after["appearance"] == state.get("appearance"):
+                raise ValueError("Оформление уже применено.")
+            return after, ["Изменить оформление чата"]
         custom = _custom_buttons(state)
         layout = state.get("layout", DEFAULT_LAYOUT)
         Draft202012Validator(ui_edit_changes(list(custom), list(UI_BUILTINS), list(_custom_blocks(layout)))).validate(changes)
@@ -314,6 +328,8 @@ class LocalUIButtons:
             previous = {"buttons": state["previous"], "previous": None}
             if state.get("previous_overrides"):
                 previous["overrides"] = state["previous_overrides"]
+            if state.get("previous_appearance"):
+                previous["appearance"] = state["previous_appearance"]
             if state.get("previous_layout"):
                 previous["layout"] = state["previous_layout"]
             return self._save(previous)
