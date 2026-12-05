@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="evomind-space" content="https://abad3v-moonai-8b-qlora-qwen3.hf.space">
+  <meta name="evomind-oauth-client-id" content="">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#18202e">
+  <title>EvoMind</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="sidebar" aria-label="История чатов">
+    <div class="brand"><span class="brand-icon" aria-hidden="true"><span class="brand-mark"></span></span><span>EvoMind</span></div>
+    <button class="new-chat" id="new-chat" type="button">
+      <span class="new-chat-icon" aria-hidden="true" data-ui-icon-wrap><span class="icon" data-icon="add" data-ui-icon></span></span>
+      <span data-ui-label>Новый чат</span>
+    </button>
+    <div class="ui-layout-slot" id="ui-layout-sidebar_top" hidden></div>
+    <div class="history">
+      <label class="search"><span class="icon" data-icon="search" aria-hidden="true"></span>
+        <input id="search" type="search" placeholder="Поиск по чатам" aria-label="Поиск по чатам">
+      </label>
+      <div class="history-title">История</div>
+      <p class="history-empty" id="history-warning" role="status" hidden>Не удалось сохранить изменения истории. Текущий чат можно скачать через меню.</p>
+      <nav id="history" aria-label="Сохранённые чаты"></nav>
+    </div>
+    <div class="ui-layout-slot" id="ui-layout-sidebar_bottom" hidden></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <button class="small-button icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="История чатов" aria-controls="sidebar" aria-expanded="false">
+        <span class="icon" data-icon="menu" aria-hidden="true"></span>
+      </button>
+      <div class="topbar-title"><span class="icon" data-icon="chat_bubble" aria-hidden="true"></span><h1 id="chat-title">Новый чат</h1></div>
+      <div class="topbar-actions">
+        <button class="small-button account-button" id="hf-account" type="button" disabled>
+          <span class="account-icon" aria-hidden="true"></span><span id="hf-account-label">Войти через HF</span>
+        </button>
+        <button class="small-button library-button" id="open-library" type="button">
+          <span class="icon" data-icon="widgets" aria-hidden="true" data-ui-icon></span><span data-ui-label>Инструменты</span>
+        </button>
+        <div class="ui-buttons ui-buttons-header" id="ui-buttons-header" hidden></div>
+        <details class="chat-menu" id="chat-menu">
+          <summary class="small-button icon-button" aria-label="Действия с чатом" title="Действия с чатом">
+            <span class="icon" data-icon="more_horiz" aria-hidden="true"></span>
+          </summary>
+          <div class="menu-items">
+            <button id="rename-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Переименовать чат</span></button>
+            <button id="export-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Скачать чат</span></button>
+            <button id="export-chat-backup" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Скачать все чаты</span></button>
+            <button id="import-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Загрузить историю из файла</span></button>
+            <button id="undo-appearance" type="button" hidden>Отменить правку оформления</button>
+            <button id="undo-ui-code" type="button" hidden>Отменить правку кода</button>
+          </div>
+        </details>
+      </div>
+    </header>
+    <div class="ui-layout-slot ui-layout-chat-top" id="ui-layout-chat_top" hidden></div>
+    <main class="conversation" id="conversation" aria-labelledby="chat-title">
+      <div class="empty" id="empty">
+        <span class="empty-icon" aria-hidden="true"><span class="brand-mark"></span></span>
+        <h2>Спроси EvoMind</h2>
+        <div class="examples">
+          <button class="example example-chain" type="button" data-example data-prompt="Ширина интервала 2–9, затем удвоение.">
+            <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="timeline"></span></span>
+            <span class="example-label">Удвоить ширину интервала</span>
+          </button>
+          <button class="example" type="button" data-example>
+            <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="timeline"></span></span>
+            <span class="example-label">Найди НОД чисел F(10) и F(12)</span>
+          </button>
+          <button class="example" type="button" data-example data-prompt="Создай и сохрани инструмент для расчёта периметра прямоугольника. Примени его к прямоугольнику со сторонами 7 и 5.">
+            <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="widgets"></span></span>
+            <span class="example-label">Инструмент для периметра</span>
+          </button>
+        </div>
+      </div>
+      <div class="thread" id="thread"></div>
+    </main>
+    <div class="ui-layout-slot ui-layout-chat-bottom" id="ui-layout-chat_bottom" hidden></div>
+    <div class="composer-wrap">
+      <div class="ui-buttons ui-buttons-composer" id="ui-buttons-composer" hidden></div>
+      <button class="jump-latest" id="jump-latest" type="button" aria-label="К последнему сообщению" title="К последнему сообщению" hidden>
+        <span class="icon" data-icon="arrow_downward" aria-hidden="true"></span>
+      </button>
+      <form class="composer" id="composer">
+        <textarea id="question" rows="1" maxlength="6000" placeholder="Спроси EvoMind…" aria-label="Сообщение" required></textarea>
+        <button id="send" type="submit" title="Отправить · Enter" aria-label="Отправить" disabled>
+          <span class="icon" data-icon="arrow_forward" aria-hidden="true"></span>
+        </button>
+        <button id="stop" type="button" title="Остановить запрос" aria-label="Остановить запрос" hidden disabled>
+          <span class="stop-symbol" aria-hidden="true"></span>
+        </button>
+      </form>
+    </div>
+  </div>
+  <dialog id="hf-account-dialog" class="panel account-panel" aria-labelledby="hf-account-title">
+    <div class="panel-header"><h2 id="hf-account-title">Аккаунт Hugging Face</h2>
+      <form method="dialog">
+        <button class="small-button icon-button" aria-label="Закрыть"><span class="icon" data-icon="close" aria-hidden="true"></span></button>
+      </form>
+    </div>
+    <div class="panel-content">
+      <p id="hf-account-status"></p>
+      <button class="small-button" id="hf-logout" type="button" hidden>Выйти из EvoMind</button>
+    </div>
+  </dialog>
+  <dialog id="library" class="panel" aria-labelledby="library-title">
+    <div class="panel-header"><h2 id="library-title">Инструменты</h2>
+      <form method="dialog">
+        <button class="small-button icon-button" aria-label="Закрыть"><span class="icon" data-icon="close" aria-hidden="true"></span></button>
+      </form>
+    </div>
+    <div class="library-search-wrap">
+      <label class="search">
+        <span class="icon" data-icon="search" aria-hidden="true"></span>
+        <input id="library-search" type="search" aria-label="Поиск по инструментам"
+          placeholder="Найти инструмент…" autocomplete="off" disabled>
+      </label>
+    </div>
+    <div class="library-actions" id="library-actions" hidden>
+      <button class="small-button" id="library-backup" type="button">Скачать резервную копию</button>
+      <button class="small-button" id="library-restore" type="button" hidden>Загрузить из копии</button>
+      <input id="library-backup-file" type="file" accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3" hidden>
+      <p id="library-backup-status" role="status"></p>
+    </div>
+    <p class="library-warning" id="library-warning" role="status" hidden></p>
+    <div id="library-content" class="panel-content" aria-live="polite"></div>
+  </dialog>
+  <dialog id="rename-dialog" class="rename-dialog" aria-labelledby="rename-title">
+    <form method="dialog">
+      <h2 id="rename-title">Название чата</h2>
+      <input id="rename-value" aria-label="Название чата" maxlength="70" required>
+      <div class="dialog-actions">
+        <button class="small-button" value="cancel" formnovalidate>Отмена</button>
+        <button class="small-button primary" value="save">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="edit-request-dialog" class="rename-dialog" aria-labelledby="edit-request-title">
+    <form id="edit-request-form">
+      <h2 id="edit-request-title">Изменить запрос</h2>
+      <textarea id="edit-request-value" aria-label="Текст запроса" rows="5" maxlength="6000" required></textarea>
+      <div class="dialog-actions">
+        <button class="small-button" id="edit-request-cancel" type="button">Отмена</button>
+        <button class="small-button primary" id="edit-request-send" type="submit">Отправить</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="chat-import-dialog" class="rename-dialog" aria-labelledby="chat-import-title">
+    <form id="chat-import-form">
+      <h2 id="chat-import-title">Загрузить историю из файла</h2>
+      <input id="chat-import-file" type="file" accept=".json,application/json" aria-label="Файл истории EvoMind" required>
+      <p class="library-tool-status" id="chat-import-status" role="status"></p>
+      <div class="dialog-actions">
+        <button class="small-button" id="chat-import-close" type="button">Закрыть</button>
+        <button class="small-button primary" id="chat-import-submit" type="submit" disabled>Загрузить</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="workflow-dialog" class="rename-dialog" aria-labelledby="workflow-title">
+    <form id="workflow-form">
+      <h2 id="workflow-title">Сохранить цепочку</h2>
+      <input id="workflow-name" aria-label="Название цепочки" maxlength="80" required>
+      <p class="library-tool-status" id="workflow-save-status" role="status"></p>
+      <div class="dialog-actions">
+        <button class="small-button" id="workflow-cancel" type="button">Отмена</button>
+        <button class="small-button primary" id="workflow-save" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
