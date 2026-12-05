@@ -7,8 +7,6 @@ from threading import Condition, Event, Thread
 from time import monotonic
 
 SITE = "https://evomind-two.vercel.app"
-ANSWER = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"],
-          "additionalProperties": False}
 
 
 def conversation(data):
@@ -21,7 +19,7 @@ def conversation(data):
     if not isinstance(history, list) or len(history) > 4:
         raise ValueError
     messages = [{"role": "system", "content": "Ты EvoMind, дружелюбный ИИ-собеседник. Ответь на языке пользователя. "
-                 "В гостевом чате доступны только сообщения этой беседы. Верни свой ответ в поле text."}]
+                 "В гостевом чате доступны только сообщения этой беседы. Соблюдай формат, который просит пользователь."}]
     for turn in history:
         if not isinstance(turn, dict) or any(not isinstance(turn.get(k), str) or len(turn[k]) > 1200
                                              for k in ("question", "answer")):
@@ -74,7 +72,7 @@ class GuestQueue:
                     picked["state"] = "running"
                     messages = picked.pop("messages")
                 model = self.generate.with_budget(120).with_cancellation(self.stopped)
-                answer = json.loads(model(messages, ANSWER))["text"]
+                answer = model.reply(messages)
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError("Empty answer")
                 state = {"state": "done", "text": answer}

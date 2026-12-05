@@ -147,6 +147,17 @@ class StructuredQwen:
     def __call__(self, messages, schema):
         return self._generate_json(self._prompt(messages, enable_thinking=False), schema)
 
+    @torch.inference_mode()
+    def reply(self, messages):
+        prompt = self._prompt(messages, enable_thinking=False)
+        result = self.model.generate(
+            **prompt, generation_config=self.generation, use_model_defaults=False,
+            max_time=self._remaining_time(), stopping_criteria=self.stopping_criteria,
+        )
+        self._remaining_time()
+        new_tokens = result[0, prompt["input_ids"].shape[1]:].tolist()
+        return self.tokenizer.decode(new_tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False).strip()
+
     def plan(self, messages, schema):
         return self._plan(messages, schema, self.thinking, streamer=None)
 
