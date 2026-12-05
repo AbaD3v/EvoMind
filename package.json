@@ -10,5 +10,8 @@
   },
   "devDependencies": {
     "playwright-core": "1.63.0"
+  },
+  "dependencies": {
+    "@vercel/functions": "3.12.1"
   }
 }

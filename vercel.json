@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "",
+  "regions": ["iad1"],
   "buildCommand": null,
   "outputDirectory": "local/web"
 }

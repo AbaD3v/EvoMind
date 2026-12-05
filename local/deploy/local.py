@@ -18,6 +18,7 @@ from jsonschema import Draft202012Validator, ValidationError
 from pydantic_monty import Monty, MontyError
 
 from deploy.local_chat import LocalChatRequests
+from deploy.guest_host import public_chat
 from deploy.local_library import restore_library
 from deploy.local_ui import LocalUIButtons, RevisionConflict, WIDGET_PREVIEW
 from deploy.local_web import LocalWebAssets
@@ -737,7 +738,11 @@ def main():
 
     local_data = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share")
     library = load_library(Path(os.getenv("EVOMIND_LOCAL_DIR") or local_data / "EvoMind" / "local"), model_dir)
-    with create_server(generate, library, args.port, tailscale_host=args.tailscale_host) as server:
+    with create_server(generate, library, args.port, tailscale_host=args.tailscale_host) as server, ExitStack() as stack:
+        try:
+            stack.enter_context(public_chat(generate, server.RequestHandlerClass.keywords["requests"]))
+        except (OSError, ValueError) as error:
+            print(f"Публичный чат недоступен: {error}", flush=True)
         url = f"http://{HOST}:{server.server_port}/"
         print(f"EvoMind открыт по адресу {url}\nОстановка: Ctrl+C", flush=True)
         if not args.no_browser:

@@ -14,36 +14,29 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("https://cdn.jsdelivr.net/npm/@gradio/client@**", (route) => route.fulfill({
-    contentType: "text/javascript",
-    body: `export const Client = { connect: async () => ({
-      config: { dependencies: [{api_name: "respond_events"}] },
-      async *submit(name, {message}) {
-        if (name !== "/respond_events" || message !== "Удвой 7") throw Error("Wrong request");
-        yield { type: "data", data: [{type: "answer", ok: true, text: "Получилось 14."}] };
-      }
-    }) };`,
-  }));
-  const privateSite = "https://pc.example.ts.net/";
-  await page.route(privateSite, (route) => route.fulfill({ contentType: "text/html", body: "Домашний EvoMind" }));
+  const ticket = "a".repeat(32);
+  const submissions = [];
+  await page.route("**/api/chat*", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      submissions.push(req.postDataJSON());
+      return route.fulfill({ status: 202, json: { ticket } });
+    }
+    assert.equal(new URL(req.url()).searchParams.get("ticket"), ticket);
+    return route.fulfill({ json: { state: "done", text: "Получилось 14." } });
+  });
   await page.goto(base);
   await page.locator("#question").fill("Удвой 7");
   await page.locator("#send").click();
   await page.locator("#thread").getByText("Получилось 14.", { exact: true }).waitFor();
-  await page.locator("#chat-menu summary").click();
-  await page.locator("#open-home-gpu").click();
-  await page.locator("#home-gpu-url").fill("https://example.com");
-  await page.locator("#home-gpu-form button[type=submit]").click();
-  assert.equal(await page.locator("#home-gpu-url").evaluate((el) => el.validity.customError), true);
-  await page.locator("#home-gpu-url").fill(privateSite);
-  await page.locator("#home-gpu-form button[type=submit]").click();
-  await page.waitForURL(privateSite);
-  await page.goto(base);
-  await page.locator("#chat-menu summary").click();
-  await page.locator("#open-home-gpu").click();
-  assert.equal(await page.locator("#home-gpu-url").inputValue(), new URL(privateSite).origin);
+  assert.equal(await page.locator("#hf-account").isVisible(), false);
+  assert.equal(await page.locator("#open-home-gpu").isVisible(), false);
+  await page.locator("#question").fill("А теперь утрой");
+  await page.locator("#send").click();
+  await page.locator("#thread").getByText("Получилось 14.", { exact: true }).nth(1).waitFor();
+  assert.deepEqual(submissions[1].history, [{ question: "Удвой 7", answer: "Получилось 14." }]);
   assert.deepEqual(errors, []);
-  console.log("Public chat reply and mobile home-PC navigation passed");
+  console.log("Anonymous mobile chat and follow-up passed");
 } finally {
   if (browser) await browser.close();
   server.close();

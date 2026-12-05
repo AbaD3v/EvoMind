@@ -10,6 +10,7 @@ import {
   saveLocalWorkflow, stopLocalRequest, streamLocalEvents,
 } from "./local-events.mjs";
 import { createChatDrafts } from "./chat-drafts.mjs";
+import { guestEvents } from "./guest-chat.mjs";
 import {
   editablePreview, exportChatBackup, importChatHistory, isChatHistoryKey, loadChatHistory, previousLocalTurn,
   recentEditablePreview, searchChatHistory, storeChatTitle, storeChatTurn, storeChatView, titleFromMessage, toolReferences,
@@ -17,6 +18,7 @@ import {
 
 const CLIENT_MODULE = "https://cdn.jsdelivr.net/npm/@gradio/client@2.8.0/dist/index.min.js";
 const LOCAL = document.querySelector('meta[name="evomind-local"]')?.content === "true";
+const GUEST = !LOCAL && document.querySelector('meta[name="evomind-guest"]')?.content === "true";
 const CAN_STOP = LOCAL && document.querySelector('meta[name="evomind-local-cancel"]')?.content === "true";
 const CAN_RESUME = LOCAL && document.querySelector('meta[name="evomind-local-chat-resume"]')?.content === "true";
 const CAN_INSPECT_TOOLS = LOCAL && document.querySelector('meta[name="evomind-local-tool-details"]')?.content === "true";
@@ -74,7 +76,7 @@ let historyWriteFailed = false;
 let localRequestStarted = false;
 let stopping = null;
 let connection;
-let hfSession = LOCAL ? null : readHfSession();
+let hfSession = LOCAL || GUEST ? null : readHfSession();
 let hfLoading = true;
 let appearance = {};
 let lastAppearance = null;
@@ -1099,7 +1101,7 @@ function connect(token) {
   return promise;
 }
 
-if (!LOCAL) {
+if (!LOCAL && !GUEST) {
   const button = byId("open-home-gpu");
   const dialog = byId("home-gpu-dialog");
   const field = byId("home-gpu-url");
@@ -1230,6 +1232,11 @@ async function runTurn(chat, turn, { previousTurn, workspace, resume = false } =
     let job;
     if (LOCAL) {
       job = resume ? resumeLocalEvents(turn.id) : streamLocalEvents(message, turn.id, previousTurn, workspace);
+    } else if (GUEST) {
+      const end = chat.turns.findIndex((item) => item.id === (turn.retryOf ?? turn.id));
+      const history = chat.turns.slice(0, Math.max(0, end)).filter((item) => item.answer?.ok).slice(-4)
+        .map((item) => ({ question: item.question.slice(0, 1200), answer: item.answer.text.slice(0, 1200) }));
+      job = guestEvents(message, history);
     } else {
       const client = await connect(token);
       if (!client.config.dependencies.some((endpoint) => endpoint.api_name === "respond_events")) {
@@ -1301,7 +1308,9 @@ async function runTurn(chat, turn, { previousTurn, workspace, resume = false } =
     if (!turn.answer) throw new Error("Поток событий завершился до получения ответа.");
   } catch (error) {
     const message = error.message || String(error);
-    if (LOCAL) {
+    if (GUEST) {
+      turn.answer = { ok: false, text: /fetch|network|timeout/i.test(message) ? "Нет связи с домашней GPU." : message };
+    } else if (LOCAL) {
       resumableFailure = CAN_RESUME && !(error.status >= 400 && error.status < 500);
       const text = /fetch|network/i.test(message)
         ? "Проверь, запущен ли EvoMind на компьютере."
@@ -1437,7 +1446,17 @@ byId("undo-ui-code").onclick = async () => {
   }
 };
 conversation.onclick = () => setSidebar(false);
-hfButton.hidden = LOCAL;
+hfButton.hidden = LOCAL || GUEST;
+if (GUEST) {
+  byId("guest-gpu-label").hidden = false;
+  byId("open-library").hidden = true;
+  const examples = ["Объясни, как работает нейросеть.", "Сколько будет 12 × 8?", "Помоги составить план доклада."];
+  for (const [index, button] of [...document.querySelectorAll("[data-example]")].entries()) {
+    if (!examples[index]) continue;
+    button.dataset.prompt = examples[index];
+    button.querySelector(".example-label").textContent = examples[index];
+  }
+}
 hfButton.onclick = beginHfLogin;
 hfLogout.onclick = () => {
   clearHfSession();
@@ -1452,7 +1471,7 @@ window.addEventListener("storage", (event) => {
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
   if (!processing) refreshChatHistory();
-  if (LOCAL) return;
+  if (LOCAL || GUEST) return;
   hfSession = readHfSession();
   hfLoading = false;
   syncHfButton();
@@ -2140,7 +2159,7 @@ byId("chat-import-form").onsubmit = async (event) => {
 selectChat(active);
 if (CAN_EDIT_UI_CODE) localUiButtons().then(loadUiState).catch(() => {});
 try {
-  if (!LOCAL) hfSession = (await completeHfLogin()) ?? hfSession;
+  if (!LOCAL && !GUEST) hfSession = (await completeHfLogin()) ?? hfSession;
 } catch (error) {
   showHfDialog(error.message);
 } finally {
