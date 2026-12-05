@@ -1,3 +1,5 @@
+import ast
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -70,6 +72,40 @@ def readable_tool_record(raw):
         return parse_tool_record(raw)
     except (ValueError, RecursionError):
         return None
+
+
+def generated_python(source):
+    """Recover doubly escaped line separators only when the result parses as Python."""
+    if r"\n" not in source:
+        return source
+    lines = source.splitlines(keepends=True)
+    candidate = source
+    for _ in range(min(len(source), 256)):
+        try:
+            ast.parse(candidate)
+            return candidate
+        except SyntaxError as error:
+            if error.msg != "unexpected character after line continuation character" or not error.offset:
+                break
+            row, col = error.lineno - 1, error.offset - 2
+            escape = next((key for key in (r"\r\n", r"\n", r"\t") if col >= 0 and lines[row].startswith(key, col)), None)
+            if escape is None:
+                break
+            value = "\t" if escape == r"\t" else "\n"
+            lines[row] = lines[row][:col] + value + lines[row][col + len(escape):]
+            candidate = "".join(lines)
+            lines = candidate.splitlines(keepends=True)
+        except (ValueError, RecursionError):
+            break
+    # Some generators escape every quote as well as every newline a second time.
+    try:
+        candidate = json.loads('"' + source + '"')
+        if json.dumps(candidate, ensure_ascii=False)[1:-1] == source:
+            ast.parse(candidate)
+            return candidate
+    except (SyntaxError, ValueError, RecursionError):
+        pass
+    return source
 
 
 def _has_tool_source(tool):
@@ -241,6 +277,8 @@ class _Turn:
             try:
                 decision = parse(raw)
                 validator.validate(decision)
+                if decision["action"] in ("CREATE_TOOL", "REPAIR_TOOL"):
+                    decision["source"] = generated_python(decision["source"])
                 formatted = compact(decision)
             except (ValueError, ValidationError, RecursionError) as error:
                 detail = error.message if isinstance(error, ValidationError) else str(error)

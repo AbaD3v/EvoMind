@@ -1,3 +1,4 @@
+import ast
 import json
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from deploy.guest_chat import SITE, guest_server
 from deploy.zerogpu.space_state import SpaceLibrary
-from evomind.agent import Library, revise_saved_tool
+from evomind.agent import Library, generated_python, revise_saved_tool
 from pydantic_monty import Monty
 from tests.test_local_chat import running_server
 
@@ -74,6 +75,13 @@ class SharedGuestTests(unittest.TestCase):
                     gate.shutdown()
                     worker.join(3)
                     server.join(3)
+
+    def test_escaped_python_preserves_string_contents(self):
+        program = 'def run(args):\n    return args["text"].split("\\n")'
+        for raw in (program, program.replace("\n", r"\n"), json.dumps(program)[1:-1]):
+            self.assertEqual(ast.dump(ast.parse(generated_python(raw))), ast.dump(ast.parse(program)))
+        invalid = r"def broken(:\n    return 0"
+        self.assertEqual(generated_python(invalid), invalid)
 
     def test_revision_validates_before_commit_and_preserves_old_version(self):
         with tempfile.TemporaryDirectory() as folder, Monty(max_processes=1, request_timeout=5) as pool:

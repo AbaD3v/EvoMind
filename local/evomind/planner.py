@@ -4,7 +4,7 @@ from math import ceil, floor
 
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
-from evomind.agent import CATALOG_FIELDS, TOOL_ERRORS, Contract, run_tool
+from evomind.agent import CATALOG_FIELDS, TOOL_ERRORS, Contract, generated_python, run_tool
 from evomind.protocol import compact, parse, plan_json
 
 
@@ -193,7 +193,7 @@ def _prepare_inputs(proposal, schema, events):
 
 
 def _evaluate_reference(source, input_schema, output_schema, inputs, pool):
-    reference = {"source": source, "input_schema": input_schema, "output_schema": output_schema}
+    reference = {"source": generated_python(source), "input_schema": input_schema, "output_schema": output_schema}
     cases = []
     for index, arguments in enumerate(inputs):
         try:
