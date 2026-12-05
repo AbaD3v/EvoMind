@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/serve.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test local/tests/*.mjs legacy/tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs"
   },
   "devDependencies": {

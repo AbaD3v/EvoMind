@@ -1099,6 +1099,36 @@ function connect(token) {
   return promise;
 }
 
+if (!LOCAL) {
+  const button = byId("open-home-gpu");
+  const dialog = byId("home-gpu-dialog");
+  const field = byId("home-gpu-url");
+  const storageKey = "evomind.home-gpu-url";
+  button.hidden = false;
+  button.onclick = () => {
+    byId("chat-menu").open = false;
+    try { field.value = localStorage.getItem(storageKey) || ""; } catch { field.value = ""; }
+    field.setCustomValidity("");
+    dialog.showModal();
+    field.focus();
+  };
+  byId("home-gpu-cancel").onclick = () => dialog.close();
+  field.oninput = () => field.setCustomValidity("");
+  byId("home-gpu-form").onsubmit = (event) => {
+    event.preventDefault();
+    let url;
+    try { url = new URL(field.value); } catch { /* Show the same hint for malformed addresses. */ }
+    if (!url || url.protocol !== "https:" || !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(url.hostname)
+        || url.port || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      field.setCustomValidity("Введи HTTPS-адрес ПК из Tailscale Serve, например https://pc.example.ts.net");
+      field.reportValidity();
+      return;
+    }
+    try { localStorage.setItem(storageKey, url.origin); } catch { /* Navigation also works without storage. */ }
+    location.assign(url.origin);
+  };
+}
+
 function syncHfButton() {
   const label = hfSession ? `@${hfSession.username}` : "Войти через HF";
   byId("hf-account-label").textContent = label;

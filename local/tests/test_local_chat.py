@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from deploy.local import LocalChatHandler, create_server
+from deploy.local import LocalChatHandler, create_server, tailscale_hostname
 from deploy.local_ui import DEFAULT_LAYOUT, FILENAME, LocalUIButtons
 from deploy.zerogpu.space_state import SpaceLibrary
 from evomind.agent import Library
@@ -23,9 +23,10 @@ from evomind.ui_customization import plan_ui_edits
 
 
 @contextmanager
-def running_server(model, library, *, ui_directory=None):
-    with patch.object(LocalChatHandler, "log_message"), create_server(model, library, port=0,
-                                                                       ui_directory=ui_directory) as server:
+def running_server(model, library, *, ui_directory=None, tailscale_host=None):
+    with patch.object(LocalChatHandler, "log_message"), create_server(
+        model, library, port=0, ui_directory=ui_directory, tailscale_host=tailscale_host
+    ) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -36,6 +37,36 @@ def running_server(model, library, *, ui_directory=None):
 
 
 class LocalChatTests(unittest.TestCase):
+    def test_private_proxy_allows_only_the_configured_site_and_keeps_loopback_working(self):
+        host = tailscale_hostname("Workstation.Example.ts.net.")
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            Library(library.path)
+            for configured in (None, host):
+                with running_server(None, library, tailscale_host=configured) as base:
+                    local = base.removeprefix("http://")
+                    for seen_host, origin, allowed in (
+                        (local, base, True),
+                        (host, None, bool(configured)),
+                        (host, f"https://{host}", bool(configured)),
+                        (local, f"https://{host}", bool(configured)),
+                        (host, "https://other.example.ts.net", False),
+                        ("other.example.ts.net", None, False),
+                        (local, "null", False),
+                    ):
+                        with self.subTest(configured=configured, host=seen_host, origin=origin):
+                            headers = {"Host": seen_host, "X-Forwarded-Host": host}
+                            if origin is not None:
+                                headers["Origin"] = origin
+                            request = Request(base + "/api/tools", headers=headers)
+                            if allowed:
+                                with urlopen(request, timeout=5) as response:
+                                    self.assertIsInstance(json.load(response), list)
+                            else:
+                                with self.assertRaises(HTTPError) as caught:
+                                    urlopen(request, timeout=5)
+                                self.assertEqual(caught.exception.code, 403)
+
     def test_local_page_pins_a_consistent_version_of_its_static_modules(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -48,6 +48,7 @@
             <span class="icon" data-icon="more_horiz" aria-hidden="true"></span>
           </summary>
           <div class="menu-items">
+            <button id="open-home-gpu" type="button" hidden>Открыть чат на моём ПК</button>
             <button id="rename-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Переименовать чат</span></button>
             <button id="export-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Скачать чат</span></button>
             <button id="export-chat-backup" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Скачать все чаты</span></button>
@@ -129,6 +130,18 @@
     </div>
     <p class="library-warning" id="library-warning" role="status" hidden></p>
     <div id="library-content" class="panel-content" aria-live="polite"></div>
+  </dialog>
+  <dialog id="home-gpu-dialog" class="rename-dialog" aria-labelledby="home-gpu-title">
+    <form id="home-gpu-form">
+      <h2 id="home-gpu-title">Чат на моём ПК</h2>
+      <label for="home-gpu-url">HTTPS-адрес из Tailscale Serve</label>
+      <input id="home-gpu-url" type="url" placeholder="https://pc.example.ts.net" required>
+      <p class="library-tool-status">Подключи Tailscale на этом устройстве. Чат откроется на домашнем компьютере.</p>
+      <div class="dialog-actions">
+        <button class="small-button" id="home-gpu-cancel" type="button">Отмена</button>
+        <button class="small-button primary" type="submit">Открыть</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="rename-dialog" class="rename-dialog" aria-labelledby="rename-title">
     <form method="dialog">

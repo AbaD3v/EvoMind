@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import sqlite3
 import webbrowser
 from contextlib import ExitStack, closing
@@ -142,7 +143,9 @@ def _tool_checks(recorded):
 class LocalChatHandler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript"}
 
-    def __init__(self, *args, generate, library, requests, manual_tool_lock, restore_lock, assets, ui_buttons, **kwargs):
+    def __init__(self, *args, generate, library, requests, manual_tool_lock, restore_lock, assets, ui_buttons,
+                 tailscale_host=None, **kwargs):
+        self.tailscale_host = tailscale_host
         self.generate = generate
         self.library = library
         self.requests = requests
@@ -184,9 +187,14 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def _check_origin(self):
-        host = f"{HOST}:{self.server.server_port}"
+        loopback = f"{HOST}:{self.server.server_port}"
+        host = self.headers.get("Host")
         origin = self.headers.get("Origin")
-        if self.headers.get("Host") == host and origin in (None, f"http://{host}"):
+        if host == loopback and origin in (None, f"http://{loopback}"):
+            return True
+        if self.tailscale_host and host in (self.tailscale_host, loopback) and origin in (
+            None, f"https://{self.tailscale_host}"
+        ):
             return True
         self.send_error(403)
         return False
@@ -573,8 +581,17 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
             self._json_response(state)
 
 
-def create_server(generate, library, port=PORT, *, ui_directory=None):
+def tailscale_hostname(value):
+    host = value.lower().removesuffix(".")
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if len(host) > 253 or not re.fullmatch(rf"{label}\.{label}\.ts\.net", host):
+        raise argparse.ArgumentTypeError("Нужно полное DNS-имя этого ПК из Tailscale, например pc.example.ts.net")
+    return host
+
+
+def create_server(generate, library, port=PORT, *, ui_directory=None, tailscale_host=None):
     handler = partial(LocalChatHandler, generate=generate, library=library, requests=LocalChatRequests(),
+                      tailscale_host=tailscale_host,
                       manual_tool_lock=Lock(), restore_lock=Lock(), assets=LocalWebAssets(WEB),
                       ui_buttons=LocalUIButtons(WEB if ui_directory is None else ui_directory))
     return ThreadingHTTPServer((HOST, port), handler)
@@ -671,6 +688,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="запустить без открытия браузера")
     parser.add_argument("--port", type=int, default=PORT, help="порт локального чата")
     parser.add_argument("--adapter-dir", type=Path, help="папка адаптера для выбора цели и планирования")
+    parser.add_argument("--tailscale-host", type=tailscale_hostname, help="DNS-имя ПК для доступа через Tailscale Serve")
     args = parser.parse_args()
 
     model_dir = Path(os.getenv("EVOMIND_MODEL_DIR") or ROOT / "models").expanduser().resolve()
@@ -719,7 +737,7 @@ def main():
 
     local_data = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share")
     library = load_library(Path(os.getenv("EVOMIND_LOCAL_DIR") or local_data / "EvoMind" / "local"), model_dir)
-    with create_server(generate, library, args.port) as server:
+    with create_server(generate, library, args.port, tailscale_host=args.tailscale_host) as server:
         url = f"http://{HOST}:{server.server_port}/"
         print(f"EvoMind открыт по адресу {url}\nОстановка: Ctrl+C", flush=True)
         if not args.no_browser:
