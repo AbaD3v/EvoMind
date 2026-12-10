@@ -1,0 +1,92 @@
+{
+  "family": "strip_common_indent",
+  "user": "Из каждой строки поля lines убери общий отступ обычными пробелами. Его длина равна минимальному числу начальных пробелов среди непустых строк. Строки только из пробелов сделай пустыми. Табуляция остаётся обычным символом.",
+  "query": "удаление общего отступа пробелами",
+  "errors": [
+    "unquoted_type",
+    "missing_colon",
+    "invalid_source_escape"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(lines):\n    indent = min((len(line) - len(line.lstrip(' ')) for line in lines if line.strip(' ')), default=0)\n    return [line[indent:] if line.strip(' ') else '' for line in lines]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "strip_common_indent",
+    "description": "Убирает общий отступ у списка строк.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    lines = arguments['lines']\n    indent = min((len(line) - len(line.lstrip(' ')) for line in lines if line.strip(' ')), default=0)\n    return [line[indent:] if line.strip(' ') else '' for line in lines]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "lines": [
+          "  a",
+          "    b",
+          "   "
+        ]
+      },
+      "expected": [
+        "a",
+        "  b",
+        ""
+      ]
+    },
+    {
+      "arguments": {
+        "lines": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "lines": [
+          "x",
+          " y"
+        ]
+      },
+      "expected": [
+        "x",
+        " y"
+      ]
+    },
+    {
+      "arguments": {
+        "lines": [
+          "  \tz",
+          "  q"
+        ]
+      },
+      "expected": [
+        "\tz",
+        "q"
+      ]
+    }
+  ]
+}

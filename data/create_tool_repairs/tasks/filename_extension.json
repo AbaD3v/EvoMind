@@ -1,0 +1,63 @@
+{
+  "family": "filename_extension",
+  "user": "Из имени файла filename верни расширение после последней точки в нижнем регистре. Имя начинается с точки у скрытого файла. Начальная точка сама по себе расширением не считается. Если расширения нет, верни пустую строку.",
+  "query": "расширение имени файла",
+  "errors": [
+    "missing_colon",
+    "truncated_object",
+    "unquoted_type"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "string"
+    },
+    "source": "def run(filename):\n    point = filename.rfind('.')\n    return filename[point + 1:].lower() if point > 0 else ''"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "filename_extension",
+    "description": "Извлекает последнюю часть имени после точки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    filename = arguments['filename']\n    point = filename.rfind('.')\n    return filename[point + 1:].lower() if point > 0 else ''"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "filename": "Report.PDF"
+      },
+      "expected": "pdf"
+    },
+    {
+      "arguments": {
+        "filename": ".gitignore"
+      },
+      "expected": ""
+    },
+    {
+      "arguments": {
+        "filename": ".view.PNG"
+      },
+      "expected": "png"
+    },
+    {
+      "arguments": {
+        "filename": "test."
+      },
+      "expected": ""
+    }
+  ]
+}

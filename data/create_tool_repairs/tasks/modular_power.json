@@ -1,0 +1,76 @@
+{
+  "family": "modular_power",
+  "user": "Вычисляй остаток от возведения base в неотрицательную целую степень по положительному modulus. Ответ должен быть неотрицательным.",
+  "query": "быстрое модульное возведение в степень",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "modular_power",
+    "description": "Возвращает степень по модулю.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "integer"
+        },
+        "exponent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modulus": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "base",
+        "exponent",
+        "modulus"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    base, exponent, modulus = int(arguments['base']), int(arguments['exponent']), int(arguments['modulus'])\n    result = 1 % modulus\n    base %= modulus\n    while exponent:\n        if exponent % 2:\n            result = result * base % modulus\n        base = base * base % modulus\n        exponent //= 2\n    return result"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "base": 2,
+        "exponent": 10,
+        "modulus": 17
+      },
+      "expected": 4
+    },
+    {
+      "arguments": {
+        "base": -2,
+        "exponent": 3,
+        "modulus": 5
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "base": 7,
+        "exponent": 0,
+        "modulus": 5
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "base": 9,
+        "exponent": 0,
+        "modulus": 1
+      },
+      "expected": 0
+    }
+  ]
+}

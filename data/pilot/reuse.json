@@ -1,0 +1,107 @@
+{
+  "id": "price_reuse",
+  "family": "weighted_unit_price",
+  "provenance": "hand_authored",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Примени наш сохранённый расчёт к новой поставке. Пять коробок стоили по 40 ₽, ещё три — по 64 ₽. Сколько вышло за коробку в среднем?"
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "SEARCH_TOOL",
+        "query": "сохранённый расчёт средней цены по партиям с разным количеством"
+      }
+    },
+    {
+      "role": "tool",
+      "content": {
+        "action": "SEARCH_TOOL",
+        "matches": [
+          {
+            "tool_id": "t_017",
+            "version": 2,
+            "status": "saved",
+            "name": "weighted_unit_price",
+            "description": "Вычисляет среднюю цену единицы товара по ценам и количествам в партиях. Цены заданы в целых рублях.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "lots": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "price": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "price",
+                      "quantity"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "lots"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "number"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "EXECUTE_TOOL",
+        "tool_id": "t_017",
+        "version": 2,
+        "arguments": {
+          "lots": [
+            {
+              "price": 40,
+              "quantity": 5
+            },
+            {
+              "price": 64,
+              "quantity": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "role": "tool",
+      "content": {
+        "action": "EXECUTE_TOOL",
+        "tool_id": "t_017",
+        "version": 2,
+        "status": "ok",
+        "result": 49
+      }
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "ANSWER",
+        "text": "Средняя цена коробки — 49 ₽. Всего заплатили 392 ₽ за 8 коробок."
+      }
+    }
+  ]
+}

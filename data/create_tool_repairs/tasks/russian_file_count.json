@@ -1,0 +1,61 @@
+{
+  "family": "russian_file_count",
+  "user": "Выбери для целого количества слово «файл», «файла» или «файлов» по правилам русского языка. Для отрицательных чисел учитывай модуль. Верни только слово.",
+  "query": "форма слова файл по количеству",
+  "errors": [
+    "unquoted_required",
+    "invalid_source_escape",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "russian_file_count",
+    "description": "Подбирает форму слова «файл» по количеству.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "enum": [
+        "файл",
+        "файла",
+        "файлов"
+      ]
+    },
+    "source": "def run(arguments):\n    n = abs(int(arguments['count']))\n    if 11 <= n % 100 <= 14:\n        return 'файлов'\n    if n % 10 == 1:\n        return 'файл'\n    return 'файла' if 2 <= n % 10 <= 4 else 'файлов'"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "count": 101
+      },
+      "expected": "файл"
+    },
+    {
+      "arguments": {
+        "count": -22
+      },
+      "expected": "файла"
+    },
+    {
+      "arguments": {
+        "count": 114
+      },
+      "expected": "файлов"
+    },
+    {
+      "arguments": {
+        "count": 0
+      },
+      "expected": "файлов"
+    }
+  ]
+}

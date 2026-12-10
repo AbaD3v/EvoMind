@@ -1,0 +1,65 @@
+{
+  "family": "group_decimal_digits",
+  "user": "Отформатируй строку десятичных цифр из поля digits. Разделяй тройки цифр справа налево обычным пробелом. Сохрани начальные нули.",
+  "query": "группировка цифр тройками справа",
+  "errors": [
+    "literal_newline",
+    "trailing_comma",
+    "single_quoted_name"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "string",
+      "pattern": "^[0-9]+(?![\\s\\S])"
+    },
+    "source": "def run(arguments):\n    digits = arguments\n    groups = []\n    while len(digits) > 3:\n        groups.append(digits[-3:])\n        digits = digits[:-3]\n    return ' '.join([digits] + groups[::-1])"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "group_decimal_digits",
+    "description": "Вставляет пробелы между группами цифр.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "digits": {
+          "type": "string",
+          "pattern": "^[0-9]+(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "digits"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    digits = arguments['digits']\n    groups = []\n    while len(digits) > 3:\n        groups.append(digits[-3:])\n        digits = digits[:-3]\n    return ' '.join([digits] + groups[::-1])"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "digits": "1234567"
+      },
+      "expected": "1 234 567"
+    },
+    {
+      "arguments": {
+        "digits": "0000"
+      },
+      "expected": "0 000"
+    },
+    {
+      "arguments": {
+        "digits": "5"
+      },
+      "expected": "5"
+    },
+    {
+      "arguments": {
+        "digits": "100000"
+      },
+      "expected": "100 000"
+    }
+  ]
+}

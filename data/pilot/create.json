@@ -1,0 +1,140 @@
+{
+  "id": "price_create",
+  "family": "weighted_unit_price",
+  "provenance": "hand_authored",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Для ежедневного отчёта запомни расчёт средней цены единицы по партиям и примени его к сегодняшней закупке. Взяли 8 штук по 75 ₽ и 2 по 100 ₽."
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "SEARCH_TOOL",
+        "query": "средневзвешенная цена единицы товара по ценам и количествам в партиях"
+      }
+    },
+    {
+      "role": "tool",
+      "content": {
+        "action": "SEARCH_TOOL",
+        "matches": []
+      }
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "CREATE_TOOL",
+        "name": "weighted_unit_price",
+        "description": "Вычисляет среднюю цену единицы товара по ценам и количествам в партиях. Цены заданы в целых рублях.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "lots": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "price": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "price",
+                  "quantity"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "lots"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "number"
+        },
+        "source": "def run(arguments):\n    lots = arguments['lots']\n    total_cost = sum(lot['price'] * lot['quantity'] for lot in lots)\n    total_quantity = sum(lot['quantity'] for lot in lots)\n    return total_cost / total_quantity"
+      }
+    },
+    {
+      "role": "tool",
+      "content": {
+        "action": "CREATE_TOOL",
+        "tool_id": "t_031",
+        "version": 1,
+        "status": "tests_passed",
+        "tests": {
+          "passed": 3,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "EXECUTE_TOOL",
+        "tool_id": "t_031",
+        "version": 1,
+        "arguments": {
+          "lots": [
+            {
+              "price": 75,
+              "quantity": 8
+            },
+            {
+              "price": 100,
+              "quantity": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "role": "tool",
+      "content": {
+        "action": "EXECUTE_TOOL",
+        "tool_id": "t_031",
+        "version": 1,
+        "status": "ok",
+        "result": 80
+      }
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "SAVE_TOOL",
+        "tool_id": "t_031",
+        "version": 1
+      }
+    },
+    {
+      "role": "tool",
+      "content": {
+        "action": "SAVE_TOOL",
+        "tool_id": "t_031",
+        "version": 1,
+        "status": "saved"
+      }
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "ANSWER",
+        "text": "Сегодня средняя цена составила 80 ₽ за штуку. Расчёт сохранил для следующих отчётов."
+      }
+    }
+  ]
+}

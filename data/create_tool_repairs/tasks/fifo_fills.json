@@ -1,0 +1,94 @@
+{
+  "family": "fifo_fills",
+  "user": "Один товар распределяется по очереди заявок. Частичное исполнение разрешено. Верни количество отгруженного по каждой заявке, а после исчерпания запаса ставь нули.",
+  "query": "отгрузки по очереди заявок",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "fifo_fills",
+    "description": "Распределяет ограниченный запас в порядке заявок.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "stock": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "stock",
+        "orders"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "source": "def run(arguments):\n    stock = int(arguments['stock'])\n    fills = []\n    for quantity in arguments['orders']:\n        sent = min(stock, int(quantity))\n        fills.append(sent)\n        stock -= sent\n    return fills"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "stock": 7,
+        "orders": [
+          3,
+          5,
+          2
+        ]
+      },
+      "expected": [
+        3,
+        4,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "stock": 0,
+        "orders": [
+          2,
+          3
+        ]
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "stock": 9,
+        "orders": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "stock": 5,
+        "orders": [
+          0,
+          5
+        ]
+      },
+      "expected": [
+        0,
+        5
+      ]
+    }
+  ]
+}

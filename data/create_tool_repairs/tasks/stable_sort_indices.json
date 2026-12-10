@@ -1,0 +1,86 @@
+{
+  "family": "stable_sort_indices",
+  "user": "Для измерений верни индексы в порядке возрастания значений. Нумерация с нуля, при равенстве сохраняй исходный порядок.",
+  "query": "индексы стабильной сортировки",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "stable_sort_indices",
+    "description": "Строит перестановку индексов для сортировки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "source": "def run(arguments):\n    values = arguments['values']\n    return sorted(range(len(values)), key=lambda index: values[index])"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "values": [
+          5,
+          1,
+          5,
+          -1
+        ]
+      },
+      "expected": [
+        3,
+        1,
+        0,
+        2
+      ]
+    },
+    {
+      "arguments": {
+        "values": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "values": [
+          9
+        ]
+      },
+      "expected": [
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "values": [
+          3,
+          3,
+          3
+        ]
+      },
+      "expected": [
+        0,
+        1,
+        2
+      ]
+    }
+  ]
+}

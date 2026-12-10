@@ -1,0 +1,131 @@
+{
+  "family": "determinant_three",
+  "user": "Вычисли точный определитель целочисленной матрицы 3×3 для повторных расчётов.",
+  "query": "определитель трёхмерной квадратной матрицы",
+  "errors": [
+    "missing_comma",
+    "unquoted_max_items",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "determinant_three",
+    "description": "Вычисляет определитель матрицы 3×3.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "matrix": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "matrix"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer"
+    },
+    "source": "def run(arguments):\n    (a, b, c), (d, e, f), (g, h, j) = [list(map(int, row)) for row in arguments['matrix']]\n    return a * (e*j - f*h) - b * (d*j - f*g) + c * (d*h - e*g)"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "matrix": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ]
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "matrix": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            0,
+            1
+          ]
+        ]
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "matrix": [
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ]
+      },
+      "expected": -1
+    },
+    {
+      "arguments": {
+        "matrix": [
+          [
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            3,
+            1
+          ],
+          [
+            0,
+            0,
+            4
+          ]
+        ]
+      },
+      "expected": 24
+    }
+  ]
+}

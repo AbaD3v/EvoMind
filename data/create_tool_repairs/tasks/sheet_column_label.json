@@ -1,0 +1,59 @@
+{
+  "family": "sheet_column_label",
+  "user": "Для экспорта таблиц переводите номер столбца с единицы в буквенное обозначение A, B, …, AA.",
+  "query": "номер столбца в буквенный адрес",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "sheet_column_label",
+    "description": "Возвращает буквенное имя столбца таблицы.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18278
+        }
+      },
+      "required": [
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    n = int(arguments['index'])\n    label = ''\n    while n:\n        n, digit = divmod(n - 1, 26)\n        label = chr(65 + digit) + label\n    return label"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "index": 1
+      },
+      "expected": "A"
+    },
+    {
+      "arguments": {
+        "index": 26
+      },
+      "expected": "Z"
+    },
+    {
+      "arguments": {
+        "index": 27
+      },
+      "expected": "AA"
+    },
+    {
+      "arguments": {
+        "index": 703
+      },
+      "expected": "AAA"
+    }
+  ]
+}

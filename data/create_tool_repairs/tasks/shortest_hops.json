@@ -1,0 +1,101 @@
+{
+  "family": "shortest_hops",
+  "user": "По ориентированному графу, заданному словарём соседей, найди минимальное число переходов от старта до цели. Для недостижимой цели верни −1, от узла до себя — 0.",
+  "query": "кратчайший путь по числу рёбер",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "shortest_hops",
+    "description": "Считает минимальное число переходов.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "neighbors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "start": {
+          "type": "string"
+        },
+        "goal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "neighbors",
+        "start",
+        "goal"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer"
+    },
+    "source": "def run(arguments):\n    start, goal = arguments['start'], arguments['goal']\n    queue = [(start, 0)]\n    seen = {start}\n    for node, depth in queue:\n        if node == goal:\n            return depth\n        for neighbor in arguments['neighbors'].get(node, []):\n            if neighbor not in seen:\n                seen.add(neighbor)\n                queue.append((neighbor, depth + 1))\n    return -1"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "neighbors": {
+          "a": [
+            "b",
+            "c"
+          ],
+          "b": [
+            "d"
+          ],
+          "c": [
+            "d"
+          ]
+        },
+        "start": "a",
+        "goal": "d"
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "neighbors": {
+          "a": [
+            "b"
+          ],
+          "b": [
+            "a"
+          ]
+        },
+        "start": "a",
+        "goal": "x"
+      },
+      "expected": -1
+    },
+    {
+      "arguments": {
+        "neighbors": {},
+        "start": "z",
+        "goal": "z"
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "neighbors": {
+          "a": [
+            "b"
+          ]
+        },
+        "start": "b",
+        "goal": "a"
+      },
+      "expected": -1
+    }
+  ]
+}

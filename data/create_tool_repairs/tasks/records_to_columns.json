@@ -1,0 +1,129 @@
+{
+  "family": "records_to_columns",
+  "user": "Для списка записей и запрошенных полей верни словарь столбцов. Сохрани порядок строк, на месте отсутствующего поля поставь null. Значения полей — строки.",
+  "query": "преобразование списка записей в выбранные столбцы",
+  "errors": [
+    "missing_comma",
+    "unquoted_required",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "records_to_columns",
+    "description": "Извлекает выбранные столбцы из записей.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "rows",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "source": "def run(arguments):\n    rows = arguments['rows']\n    return {key: [row.get(key) for row in rows] for key in arguments['fields']}"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rows": [
+          {
+            "a": "1"
+          },
+          {
+            "b": "x"
+          }
+        ],
+        "fields": [
+          "a",
+          "b"
+        ]
+      },
+      "expected": {
+        "a": [
+          "1",
+          null
+        ],
+        "b": [
+          null,
+          "x"
+        ]
+      }
+    },
+    {
+      "arguments": {
+        "rows": [],
+        "fields": [
+          "x"
+        ]
+      },
+      "expected": {
+        "x": []
+      }
+    },
+    {
+      "arguments": {
+        "rows": [
+          {
+            "a": "1"
+          }
+        ],
+        "fields": []
+      },
+      "expected": {}
+    },
+    {
+      "arguments": {
+        "rows": [
+          {
+            "a": ""
+          },
+          {
+            "a": "v"
+          }
+        ],
+        "fields": [
+          "a",
+          "a"
+        ]
+      },
+      "expected": {
+        "a": [
+          "",
+          "v"
+        ]
+      }
+    }
+  ]
+}

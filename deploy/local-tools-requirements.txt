@@ -1,0 +1,4 @@
+huggingface-hub==0.36.2
+jsonschema==4.26.0
+pydantic-monty==1.6.0
+sympy==1.14.0

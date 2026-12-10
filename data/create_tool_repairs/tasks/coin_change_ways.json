@@ -1,0 +1,81 @@
+{
+  "family": "coin_change_ways",
+  "user": "Посчитай число способов набрать точную сумму монетами указанных номиналов. Порядок монет неважен, запас неограничен, повтор номинала во входе игнорируй.",
+  "query": "число способов размена суммы",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "coin_change_ways",
+    "description": "Считает сочетания монет для заданной суммы.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "coins": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "required": [
+        "amount",
+        "coins"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    amount = int(arguments['amount'])\n    ways = [1] + [0] * amount\n    for coin in sorted({int(c) for c in arguments['coins']}):\n        for n in range(coin, amount + 1):\n            ways[n] += ways[n - coin]\n    return ways[amount]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "amount": 5,
+        "coins": [
+          1,
+          2,
+          5
+        ]
+      },
+      "expected": 4
+    },
+    {
+      "arguments": {
+        "amount": 0,
+        "coins": []
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "amount": 3,
+        "coins": [
+          2
+        ]
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "amount": 4,
+        "coins": [
+          2,
+          2
+        ]
+      },
+      "expected": 1
+    }
+  ]
+}

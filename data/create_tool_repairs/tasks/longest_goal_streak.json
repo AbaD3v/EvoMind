@@ -1,0 +1,82 @@
+{
+  "family": "longest_goal_streak",
+  "user": "По ежедневным значениям найди длину самой длинной серии дней, когда показатель был не ниже цели.",
+  "query": "максимальная непрерывная серия достижения цели",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "longest_goal_streak",
+    "description": "Считает самую длинную серию успешных дней.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "daily": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "goal": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "daily",
+        "goal"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    best = current = 0\n    for value in arguments['daily']:\n        current = current + 1 if value >= arguments['goal'] else 0\n        best = max(best, current)\n    return best"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "daily": [
+          4,
+          5,
+          1,
+          4,
+          4,
+          6
+        ],
+        "goal": 4
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "daily": [],
+        "goal": 0
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "daily": [
+          -2,
+          -1
+        ],
+        "goal": 0
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "daily": [
+          7,
+          7
+        ],
+        "goal": 7
+      },
+      "expected": 2
+    }
+  ]
+}

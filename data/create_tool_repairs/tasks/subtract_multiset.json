@@ -1,0 +1,98 @@
+{
+  "family": "subtract_multiset",
+  "user": "Из списка available вычти заявки remove по одной штуке на каждое вхождение. Лишние заявки пропусти, порядок оставшихся элементов сохрани.",
+  "query": "вычитание списка с учётом повторов",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "subtract_multiset",
+    "description": "Вычитает количества элементов с сохранением порядка остатка.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "available",
+        "remove"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    needed = {}\n    for item in arguments['remove']:\n        needed[item] = needed.get(item, 0) + 1\n    result = []\n    for item in arguments['available']:\n        if needed.get(item, 0):\n            needed[item] -= 1\n        else:\n            result.append(item)\n    return result"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "available": [
+          "a",
+          "b",
+          "a",
+          "a"
+        ],
+        "remove": [
+          "a",
+          "a"
+        ]
+      },
+      "expected": [
+        "b",
+        "a"
+      ]
+    },
+    {
+      "arguments": {
+        "available": [],
+        "remove": [
+          "x"
+        ]
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "available": [
+          "x"
+        ],
+        "remove": [
+          "x",
+          "x"
+        ]
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "available": [
+          "b",
+          "a"
+        ],
+        "remove": []
+      },
+      "expected": [
+        "b",
+        "a"
+      ]
+    }
+  ]
+}

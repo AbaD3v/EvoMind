@@ -1,0 +1,89 @@
+{
+  "family": "median_of_three",
+  "user": "Найди медиану трёх целых измерений из поля values. Верни одно число. Повторяющиеся значения допустимы.",
+  "query": "медиана трёх измерений",
+  "errors": [
+    "truncated_object",
+    "single_quoted_name",
+    "missing_comma"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "source": "def run(values):\n    return sorted(map(int, values))[1]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "median_of_three",
+    "description": "Возвращает среднее по порядку из трёх чисел.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer"
+    },
+    "source": "def run(arguments):\n    values = arguments['values']\n    return sorted(map(int, values))[1]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "values": [
+          7,
+          -2,
+          3
+        ]
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "values": [
+          4,
+          4,
+          9
+        ]
+      },
+      "expected": 4
+    },
+    {
+      "arguments": {
+        "values": [
+          -1,
+          -5,
+          -3
+        ]
+      },
+      "expected": -3
+    },
+    {
+      "arguments": {
+        "values": [
+          2.0,
+          9,
+          10
+        ]
+      },
+      "expected": 9
+    }
+  ]
+}

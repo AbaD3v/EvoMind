@@ -1,0 +1,57 @@
+{
+  "family": "shortest_repeating_unit",
+  "user": "Верни самый короткий блок, повторением которого целое число раз получается вся строка. Для пустой строки верни пустую строку.",
+  "query": "кратчайший повторяющийся блок строки",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "shortest_repeating_unit",
+    "description": "Выделяет минимальный период, покрывающий всю строку.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    text = arguments['text']\n    for n in range(1, len(text) + 1):\n        if len(text) % n == 0 and text[:n] * (len(text) // n) == text:\n            return text[:n]\n    return text"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "abcabc"
+      },
+      "expected": "abc"
+    },
+    {
+      "arguments": {
+        "text": "aaaa"
+      },
+      "expected": "a"
+    },
+    {
+      "arguments": {
+        "text": "ababa"
+      },
+      "expected": "ababa"
+    },
+    {
+      "arguments": {
+        "text": ""
+      },
+      "expected": ""
+    }
+  ]
+}

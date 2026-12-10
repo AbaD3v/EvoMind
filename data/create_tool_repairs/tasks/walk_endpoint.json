@@ -1,0 +1,75 @@
+{
+  "family": "walk_endpoint",
+  "user": "Из (0,0) выполни команды N, E, S, W по одной клетке. Восток увеличивает x, север увеличивает y. Верни координаты [x,y].",
+  "query": "конечная точка маршрута по сторонам света",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "walk_endpoint",
+    "description": "Считает смещение после команд движения.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "moves": {
+          "type": "string",
+          "pattern": "^[NESW]*(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "moves"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(arguments):\n    moves = arguments['moves']\n    return [moves.count('E') - moves.count('W'), moves.count('N') - moves.count('S')]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "moves": "NEEN"
+      },
+      "expected": [
+        2,
+        2
+      ]
+    },
+    {
+      "arguments": {
+        "moves": ""
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "moves": "WWWSS"
+      },
+      "expected": [
+        -3,
+        -2
+      ]
+    },
+    {
+      "arguments": {
+        "moves": "NESW"
+      },
+      "expected": [
+        0,
+        0
+      ]
+    }
+  ]
+}

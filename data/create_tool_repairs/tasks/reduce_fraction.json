@@ -1,0 +1,86 @@
+{
+  "family": "reduce_fraction",
+  "user": "Приводи дробь к несократимому виду со знаменателем больше нуля. Ответ — список из числителя и знаменателя. Для нулевого знаменателя верни null.",
+  "query": "сокращение обыкновенной дроби",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "reduce_fraction",
+    "description": "Сокращает дробь и нормализует знак.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "numerator": {
+          "type": "integer"
+        },
+        "denominator": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    a, b = int(arguments['numerator']), int(arguments['denominator'])\n    if b == 0:\n        return None\n    x, y = abs(a), abs(b)\n    while y:\n        x, y = y, x % y\n    factor = x if b > 0 else -x\n    return [a // factor, b // factor]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "numerator": 6,
+        "denominator": -8
+      },
+      "expected": [
+        -3,
+        4
+      ]
+    },
+    {
+      "arguments": {
+        "numerator": 0,
+        "denominator": 7
+      },
+      "expected": [
+        0,
+        1
+      ]
+    },
+    {
+      "arguments": {
+        "numerator": -6,
+        "denominator": -9
+      },
+      "expected": [
+        2,
+        3
+      ]
+    },
+    {
+      "arguments": {
+        "numerator": 1,
+        "denominator": 0
+      },
+      "expected": null
+    }
+  ]
+}

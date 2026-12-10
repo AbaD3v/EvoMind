@@ -1,0 +1,60 @@
+{
+  "family": "floor_square_root",
+  "user": "Найди целый квадратный корень неотрицательного числа с округлением вниз. Вычисляй точно, включая значения рядом с полным квадратом.",
+  "query": "целый квадратный корень с округлением вниз",
+  "errors": [
+    "missing_comma",
+    "unquoted_required",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "floor_square_root",
+    "description": "Вычисляет целую часть квадратного корня.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    n = arguments['n']\n    lo, hi = 0, n + 1\n    while hi - lo > 1:\n        mid = (lo + hi) // 2\n        if mid * mid <= n:\n            lo = mid\n        else:\n            hi = mid\n    return lo"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "n": 0
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "n": 81
+      },
+      "expected": 9
+    },
+    {
+      "arguments": {
+        "n": 80
+      },
+      "expected": 8
+    },
+    {
+      "arguments": {
+        "n": 999999999999
+      },
+      "expected": 999999
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "family": "double_polygon_area",
+  "user": "По вершинам простого многоугольника, перечисленным по контуру, посчитай удвоенную площадь как неотрицательное целое. Для менее чем трёх вершин верни 0.",
+  "query": "удвоенная площадь по координатам вершин",
+  "errors": [
+    "unquoted_max_items",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "double_polygon_area",
+    "description": "Вычисляет удвоенную площадь многоугольника.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    points = [tuple(map(int, point)) for point in arguments['points']]\n    total = 0\n    for k, (x, y) in enumerate(points):\n        a, b = points[(k + 1) % len(points)]\n        total += x * b - y * a\n    return abs(total)"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            0,
+            2
+          ]
+        ]
+      },
+      "expected": 6
+    },
+    {
+      "arguments": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            0
+          ]
+        ]
+      },
+      "expected": 12
+    },
+    {
+      "arguments": {
+        "points": []
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "points": [
+          [
+            -1,
+            2
+          ],
+          [
+            1,
+            -3
+          ]
+        ]
+      },
+      "expected": 0
+    }
+  ]
+}

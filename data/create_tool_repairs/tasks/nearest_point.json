@@ -1,0 +1,125 @@
+{
+  "family": "nearest_point",
+  "user": "Выбери индекс точки, ближайшей к указанной цели по евклидову расстоянию. При равенстве бери первую, если кандидатов нет — null. Индексация с нуля.",
+  "query": "ближайший к цели кандидат по координатам",
+  "errors": [
+    "literal_newline",
+    "unquoted_max_items",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "nearest_point",
+    "description": "Определяет индекс ближайшей точки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "target": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "points",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    points = [tuple(map(int, point)) for point in arguments['points']]\n    if not points:\n        return None\n    x, y = map(int, arguments['target'])\n    return min(range(len(points)), key=lambda k: (points[k][0] - x)**2 + (points[k][1] - y)**2)"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "points": [
+          [
+            9,
+            9
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "target": [
+          1,
+          1
+        ]
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "points": [
+          [
+            -1,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "target": [
+          0,
+          0
+        ]
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "points": [],
+        "target": [
+          2,
+          3
+        ]
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "points": [
+          [
+            -3,
+            -4
+          ]
+        ],
+        "target": [
+          -3,
+          -4
+        ]
+      },
+      "expected": 0
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "family": "fibonacci_number",
+  "user": "Верни число Фибоначчи с индексом n, где F(0)=0 и F(1)=1. Значение n не превосходит 75.",
+  "query": "число Фибоначчи по индексу",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "fibonacci_number",
+    "description": "Вычисляет число Фибоначчи.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 75
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    a, b = 0, 1\n    for _ in range(int(arguments['n'])):\n        a, b = b, a + b\n    return a"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "n": 0
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "n": 1
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "n": 10
+      },
+      "expected": 55
+    },
+    {
+      "arguments": {
+        "n": 20
+      },
+      "expected": 6765
+    }
+  ]
+}

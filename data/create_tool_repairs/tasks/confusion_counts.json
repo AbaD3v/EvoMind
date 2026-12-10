@@ -1,0 +1,136 @@
+{
+  "family": "confusion_counts",
+  "user": "Для двух списков булевых меток посчитай TP, TN, FP и FN, используя ключи tp, tn, fp, fn. Первый список — истина, второй — прогноз. При разной длине верни null.",
+  "query": "матрица ошибок бинарного классификатора",
+  "errors": [
+    "unquoted_type",
+    "literal_newline",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "confusion_counts",
+    "description": "Считает четыре исхода бинарной классификации.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "truth": {
+          "type": "array",
+          "items": {
+            "type": "boolean"
+          }
+        },
+        "predicted": {
+          "type": "array",
+          "items": {
+            "type": "boolean"
+          }
+        }
+      },
+      "required": [
+        "truth",
+        "predicted"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tp": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tn": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fp": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fn": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "tp",
+            "tn",
+            "fp",
+            "fn"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    truth, predicted = arguments['truth'], arguments['predicted']\n    if len(truth) != len(predicted):\n        return None\n    out = {'tp': 0, 'tn': 0, 'fp': 0, 'fn': 0}\n    for t, p in zip(truth, predicted):\n        key = ('tp' if t else 'fp') if p else ('fn' if t else 'tn')\n        out[key] += 1\n    return out"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "truth": [
+          true,
+          true,
+          false,
+          false
+        ],
+        "predicted": [
+          false,
+          true,
+          true,
+          false
+        ]
+      },
+      "expected": {
+        "tp": 1,
+        "tn": 1,
+        "fp": 1,
+        "fn": 1
+      }
+    },
+    {
+      "arguments": {
+        "truth": [],
+        "predicted": []
+      },
+      "expected": {
+        "tp": 0,
+        "tn": 0,
+        "fp": 0,
+        "fn": 0
+      }
+    },
+    {
+      "arguments": {
+        "truth": [
+          false
+        ],
+        "predicted": []
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "truth": [
+          true,
+          true
+        ],
+        "predicted": [
+          false,
+          false
+        ]
+      },
+      "expected": {
+        "tp": 0,
+        "tn": 0,
+        "fp": 0,
+        "fn": 2
+      }
+    }
+  ]
+}

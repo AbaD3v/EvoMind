@@ -1,0 +1,60 @@
+{
+  "family": "digit_checksum",
+  "user": "Для серии кодов нужен повторяемый расчёт: сложи десятичные цифры строки и верни последнюю цифру суммы. Начальные нули допустимы. Первый код — 0076.",
+  "query": "последняя цифра суммы цифр кода",
+  "errors": [
+    "single_quoted_name",
+    "trailing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "digit_checksum",
+    "description": "Считает сумму цифр по модулю 10.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "digits": {
+          "type": "string",
+          "pattern": "^[0-9]+(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "digits"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9
+    },
+    "source": "def run(arguments):\n    return sum(int(ch) for ch in arguments['digits']) % 10"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "digits": "0076"
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "digits": "0"
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "digits": "999999"
+      },
+      "expected": 4
+    },
+    {
+      "arguments": {
+        "digits": "012345"
+      },
+      "expected": 5
+    }
+  ]
+}

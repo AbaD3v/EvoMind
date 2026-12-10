@@ -1,0 +1,57 @@
+{
+  "family": "phrase_palindrome",
+  "user": "Проверяй, читается ли фраза одинаково в обе стороны. Оставляй только буквы и цифры и сравнивай в нижнем регистре. Пустой результат симметричен.",
+  "query": "палиндром с фильтром букв и цифр",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "phrase_palindrome",
+    "description": "Проверяет симметрию нормализованной фразы.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "phrase": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "phrase"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "boolean"
+    },
+    "source": "def run(arguments):\n    text = ''.join(ch for ch in arguments['phrase'].lower() if ch.isalnum())\n    return text == text[::-1]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "phrase": "А роза упала на лапу Азора"
+      },
+      "expected": true
+    },
+    {
+      "arguments": {
+        "phrase": "A1b"
+      },
+      "expected": false
+    },
+    {
+      "arguments": {
+        "phrase": "!!!"
+      },
+      "expected": true
+    },
+    {
+      "arguments": {
+        "phrase": "12 21"
+      },
+      "expected": true
+    }
+  ]
+}

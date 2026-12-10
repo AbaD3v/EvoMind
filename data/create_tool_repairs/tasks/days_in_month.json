@@ -1,0 +1,71 @@
+{
+  "family": "days_in_month",
+  "user": "Для григорианского года и месяца от 1 до 12 возвращай количество дней. Учитывай правило столетий для февраля.",
+  "query": "число дней в месяце с учётом високосного года",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "days_in_month",
+    "description": "Определяет число дней в месяце.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
+        },
+        "month": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      },
+      "required": [
+        "year",
+        "month"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 28,
+      "maximum": 31
+    },
+    "source": "def run(arguments):\n    year, month = arguments['year'], arguments['month']\n    if month == 2:\n        leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)\n        return 29 if leap else 28\n    return 30 if month in [4, 6, 9, 11] else 31"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "year": 1900,
+        "month": 2
+      },
+      "expected": 28
+    },
+    {
+      "arguments": {
+        "year": 2000,
+        "month": 2
+      },
+      "expected": 29
+    },
+    {
+      "arguments": {
+        "year": 2023,
+        "month": 11
+      },
+      "expected": 30
+    },
+    {
+      "arguments": {
+        "year": 2024,
+        "month": 1
+      },
+      "expected": 31
+    }
+  ]
+}

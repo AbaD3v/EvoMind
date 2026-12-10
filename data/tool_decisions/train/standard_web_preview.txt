@@ -1,0 +1,10 @@
+Покажи https://www.sqlite.org/about.html в обычной широкой карточке, зелёная рамка и краткое описание. | {"route":"web_preview"}
+Найди страницу форматов Pandoc и выведи компактный предпросмотр с синей рамкой. | {"route":"web_preview"}
+Открой https://docs.python.org/3/library/pathlib.html. Хочу стандартную карточку без цитаты со страницы. | {"route":"web_preview"}
+Покажи профиль GitHub @octocat карточкой, оставь заголовок и ссылку. | {"route":"web_preview"}
+Дай широкий предпросмотр https://www.rfc-editor.org/rfc/rfc3986 с нейтральной рамкой и отрывком текста. | {"route":"web_preview"}
+Поискать публичную страницу WebAssembly и оформить обычное превью. Пусть акцент будет фиолетовым. | {"route":"web_preview"}
+Сделай компактное превью для https://git-scm.com/docs/git-log без описания и без выдержки. | {"route":"web_preview"}
+Покажи https://www.openstreetmap.org/about стандартной карточкой в чате, ничего нового сохранять не нужно. | {"route":"web_preview"}
+Найди официальный сайт проекта Polars. Результат хочу увидеть в стандартной широкой плашке с красной рамкой. | {"route":"web_preview"}
+Открой https://doc.rust-lang.org/book/ и покажи штатную карточку. Добавь краткое описание из источника. | {"route":"web_preview"}

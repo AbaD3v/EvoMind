@@ -1,0 +1,66 @@
+{
+  "family": "hamming_distance",
+  "user": "Буду сравнивать пары строк. Подготовь расчёт числа позиций с разными символами. Если длины различаются, результат должен быть −1. Регистр важен.",
+  "query": "число различающихся позиций в двух строках",
+  "errors": [
+    "missing_comma",
+    "single_quoted_name",
+    "unquoted_type"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "hamming_distance",
+    "description": "Считает различающиеся позиции и возвращает -1 при разной длине.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": "string"
+        },
+        "right": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "left",
+        "right"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": -1
+    },
+    "source": "def run(arguments):\n    left, right = arguments['left'], arguments['right']\n    if len(left) != len(right):\n        return -1\n    return sum(a != b for a, b in zip(left, right))"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "left": "кот",
+        "right": "кит"
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "left": "",
+        "right": ""
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "left": "a",
+        "right": "aa"
+      },
+      "expected": -1
+    },
+    {
+      "arguments": {
+        "left": "AaB",
+        "right": "aAb"
+      },
+      "expected": 3
+    }
+  ]
+}

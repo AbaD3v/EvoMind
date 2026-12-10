@@ -1,0 +1,118 @@
+{
+  "family": "two_bit_full_adder",
+  "user": "Нужен полный сумматор для одного разряда. В поле bits передам [a, b, входной перенос], каждое значение равно 0 или 1. Верни [бит суммы, выходной перенос].",
+  "query": "однобитный полный сумматор",
+  "errors": [
+    "single_quoted_name",
+    "trailing_comma",
+    "unquoted_max_items"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "enum": [
+          0,
+          1
+        ]
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "source": "def run(bits):\n    total = sum(map(int, bits))\n    return [total % 2, total // 2]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "two_bit_full_adder",
+    "description": "Складывает два бита и входной перенос.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "bits": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "bits"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "enum": [
+          0,
+          1
+        ]
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(arguments):\n    bits = arguments['bits']\n    total = sum(map(int, bits))\n    return [total % 2, total // 2]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "bits": [
+          1,
+          1,
+          0
+        ]
+      },
+      "expected": [
+        0,
+        1
+      ]
+    },
+    {
+      "arguments": {
+        "bits": [
+          1,
+          1,
+          1
+        ]
+      },
+      "expected": [
+        1,
+        1
+      ]
+    },
+    {
+      "arguments": {
+        "bits": [
+          0,
+          0,
+          0
+        ]
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "bits": [
+          1.0,
+          0,
+          0
+        ]
+      },
+      "expected": [
+        1,
+        0
+      ]
+    }
+  ]
+}

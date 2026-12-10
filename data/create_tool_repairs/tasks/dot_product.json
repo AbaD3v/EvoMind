@@ -1,0 +1,92 @@
+{
+  "family": "dot_product",
+  "user": "Вычисляй скалярное произведение целочисленных векторов. При разной длине верни null. Для двух пустых векторов сумма равна нулю.",
+  "query": "скалярное произведение векторов",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "dot_product",
+    "description": "Суммирует попарные произведения координат.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "right": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "left",
+        "right"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    left, right = arguments['left'], arguments['right']\n    if len(left) != len(right):\n        return None\n    return sum(int(a) * int(b) for a, b in zip(left, right))"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "left": [
+          2,
+          -3
+        ],
+        "right": [
+          4,
+          2
+        ]
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "left": [],
+        "right": []
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "left": [
+          1
+        ],
+        "right": []
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "left": [
+          0,
+          5
+        ],
+        "right": [
+          9,
+          -1
+        ]
+      },
+      "expected": -5
+    }
+  ]
+}

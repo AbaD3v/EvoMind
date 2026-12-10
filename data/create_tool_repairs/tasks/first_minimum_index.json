@@ -1,0 +1,86 @@
+{
+  "family": "first_minimum_index",
+  "user": "В списке целых измерений samples найди индекс первого минимума. Индексы начинаются с нуля. Если список пуст, верни null.",
+  "query": "индекс первого минимального измерения",
+  "errors": [
+    "unquoted_type",
+    "missing_comma",
+    "literal_newline"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "source": "def run(samples):\n    if not samples:\n        return None\n    return min(range(len(samples)), key=lambda i: samples[i])"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "first_minimum_index",
+    "description": "Ищет первое вхождение минимума.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "samples"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "source": "def run(arguments):\n    samples = arguments['samples']\n    if not samples:\n        return None\n    return min(range(len(samples)), key=lambda i: samples[i])"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "samples": [
+          8,
+          0,
+          0,
+          4
+        ]
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "samples": []
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "samples": [
+          7,
+          6,
+          -5
+        ]
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "samples": [
+          6.0,
+          5,
+          -1,
+          -1
+        ]
+      },
+      "expected": 2
+    }
+  ]
+}

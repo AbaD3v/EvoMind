@@ -1,0 +1,80 @@
+{
+  "family": "receipt_with_tax",
+  "user": "Сложи цены в копейках и начисли налог в базисных пунктах на всю сумму. Один базисный пункт — 0,01%. Полкопейки округляй вверх. Верни итог с налогом.",
+  "query": "итог чека с налогом и округлением до копейки",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "receipt_with_tax",
+    "description": "Начисляет налог на общую сумму чека.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "prices": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "tax_bp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "prices",
+        "tax_bp"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    subtotal = sum(map(int, arguments['prices']))\n    tax = (subtotal * int(arguments['tax_bp']) + 5000) // 10000\n    return subtotal + tax"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "prices": [
+          100,
+          50
+        ],
+        "tax_bp": 2000
+      },
+      "expected": 180
+    },
+    {
+      "arguments": {
+        "prices": [
+          1
+        ],
+        "tax_bp": 5000
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "prices": [],
+        "tax_bp": 2000
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "prices": [
+          1,
+          1
+        ],
+        "tax_bp": 2500
+      },
+      "expected": 3
+    }
+  ]
+}

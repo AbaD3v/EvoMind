@@ -1,0 +1,96 @@
+{
+  "family": "duration_parts",
+  "user": "Нужен многократный перевод длительности в целых секундах в объект с полями hours, minutes и seconds. Часы могут превышать 23. Длительность всегда неотрицательная.",
+  "query": "разложение секунд на часы минуты и секунды",
+  "errors": [
+    "unquoted_required",
+    "missing_colon",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "duration_parts",
+    "description": "Разлагает длительность на часы, минуты и секунды.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "seconds"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "hours": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        }
+      },
+      "required": [
+        "hours",
+        "minutes",
+        "seconds"
+      ],
+      "additionalProperties": false
+    },
+    "source": "def run(arguments):\n    seconds = int(arguments['seconds'])\n    return {'hours': seconds // 3600, 'minutes': seconds // 60 % 60, 'seconds': seconds % 60}"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "seconds": 3661
+      },
+      "expected": {
+        "hours": 1,
+        "minutes": 1,
+        "seconds": 1
+      }
+    },
+    {
+      "arguments": {
+        "seconds": 0
+      },
+      "expected": {
+        "hours": 0,
+        "minutes": 0,
+        "seconds": 0
+      }
+    },
+    {
+      "arguments": {
+        "seconds": 60
+      },
+      "expected": {
+        "hours": 0,
+        "minutes": 1,
+        "seconds": 0
+      }
+    },
+    {
+      "arguments": {
+        "seconds": 90059
+      },
+      "expected": {
+        "hours": 25,
+        "minutes": 0,
+        "seconds": 59
+      }
+    }
+  ]
+}

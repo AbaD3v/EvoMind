@@ -1,0 +1,19 @@
+{
+  "id": "price_direct",
+  "family": "weighted_unit_price",
+  "provenance": "hand_authored",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Купили 2 единицы товара по 90 ₽ и ещё 4 по 150 ₽. Сколько в среднем заплатили за единицу?"
+    },
+    {
+      "role": "assistant",
+      "train_target": true,
+      "content": {
+        "action": "ANSWER",
+        "text": "130 ₽ за единицу. Общая стоимость — 780 ₽, всего купили 6 единиц."
+      }
+    }
+  ]
+}

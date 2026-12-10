@@ -1,0 +1,57 @@
+{
+  "family": "ascii_slug",
+  "user": "Строй короткий идентификатор из английского заголовка. Сохрани латинские буквы в нижнем регистре и цифры, прочие группы замени дефисом. Удали дефисы по краям.",
+  "query": "идентификатор из английского заголовка",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "ascii_slug",
+    "description": "Строит идентификатор из латинских букв и цифр.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    parts = []\n    word = ''\n    for ch in arguments['title']:\n        if 'a' <= ch <= 'z' or 'A' <= ch <= 'Z' or '0' <= ch <= '9':\n            word += ch.lower()\n        elif word:\n            parts.append(word)\n            word = ''\n    if word:\n        parts.append(word)\n    return '-'.join(parts)"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "title": " Hello, WORLD! "
+      },
+      "expected": "hello-world"
+    },
+    {
+      "arguments": {
+        "title": "A_12___B"
+      },
+      "expected": "a-12-b"
+    },
+    {
+      "arguments": {
+        "title": "Ж***"
+      },
+      "expected": ""
+    },
+    {
+      "arguments": {
+        "title": "v2"
+      },
+      "expected": "v2"
+    }
+  ]
+}

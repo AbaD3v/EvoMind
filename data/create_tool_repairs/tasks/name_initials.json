@@ -1,0 +1,57 @@
+{
+  "family": "name_initials",
+  "user": "Из полного имени или названия составь инициалы: первая буква каждого слова в верхнем регистре и точка, без пробелов.",
+  "query": "инициалы из слов",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "name_initials",
+    "description": "Формирует инициалы с точками.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    return ''.join(word[0].upper() + '.' for word in arguments['text'].split())"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "иван петров"
+      },
+      "expected": "И.П."
+    },
+    {
+      "arguments": {
+        "text": "  Ada  M Lovelace  "
+      },
+      "expected": "A.M.L."
+    },
+    {
+      "arguments": {
+        "text": ""
+      },
+      "expected": ""
+    },
+    {
+      "arguments": {
+        "text": "Я"
+      },
+      "expected": "Я."
+    }
+  ]
+}

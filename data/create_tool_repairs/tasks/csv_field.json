@@ -1,0 +1,57 @@
+{
+  "family": "csv_field",
+  "user": "Готовь одно поле для CSV с разделителем-запятой. Если есть запятая, кавычка или перевод строки, заключи поле в двойные кавычки и удвой внутренние кавычки.",
+  "query": "экранирование одного поля CSV",
+  "errors": [
+    "literal_newline",
+    "unquoted_type",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "csv_field",
+    "description": "Экранирует значение поля CSV.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    value = arguments['value']\n    if any(ch in value for ch in [',', '\"', '\\r', '\\n']):\n        return '\"' + value.replace('\"', '\"\"') + '\"'\n    return value"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "value": "a\"b"
+      },
+      "expected": "\"a\"\"b\""
+    },
+    {
+      "arguments": {
+        "value": "a,b"
+      },
+      "expected": "\"a,b\""
+    },
+    {
+      "arguments": {
+        "value": "a\nb"
+      },
+      "expected": "\"a\nb\""
+    },
+    {
+      "arguments": {
+        "value": "plain"
+      },
+      "expected": "plain"
+    }
+  ]
+}

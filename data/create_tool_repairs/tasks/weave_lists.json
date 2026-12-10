@@ -1,0 +1,97 @@
+{
+  "family": "weave_lists",
+  "user": "Чередуй элементы двух списков, начиная с первого. Когда один закончится, допиши остаток второго.",
+  "query": "чередование двух списков",
+  "errors": [
+    "missing_comma",
+    "unquoted_required",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "weave_lists",
+    "description": "Переплетает списки с сохранением их внутреннего порядка.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "first": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "second": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "first",
+        "second"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    first, second = arguments['first'], arguments['second']\n    out = []\n    for n in range(max(len(first), len(second))):\n        if n < len(first):\n            out.append(first[n])\n        if n < len(second):\n            out.append(second[n])\n    return out"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "first": [
+          "a",
+          "b"
+        ],
+        "second": [
+          "1",
+          "2",
+          "3"
+        ]
+      },
+      "expected": [
+        "a",
+        "1",
+        "b",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "arguments": {
+        "first": [],
+        "second": [
+          "x"
+        ]
+      },
+      "expected": [
+        "x"
+      ]
+    },
+    {
+      "arguments": {
+        "first": [
+          "x",
+          "y"
+        ],
+        "second": []
+      },
+      "expected": [
+        "x",
+        "y"
+      ]
+    },
+    {
+      "arguments": {
+        "first": [],
+        "second": []
+      },
+      "expected": []
+    }
+  ]
+}

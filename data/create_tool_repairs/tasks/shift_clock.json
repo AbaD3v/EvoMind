@@ -1,0 +1,77 @@
+{
+  "family": "shift_clock",
+  "user": "Прибавь смещение в минутах к показанию 24-часовых часов. Смещение может быть отрицательным. Игнорируй смену даты и выдай строку ЧЧ:ММ.",
+  "query": "сдвиг часов в минутах с переходом через полночь",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "shift_clock",
+    "description": "Вычисляет показание часов после сдвига.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "shift": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hour",
+        "minute",
+        "shift"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    total = (60 * int(arguments['hour']) + int(arguments['minute']) + int(arguments['shift'])) % 1440\n    return f'{total // 60:02d}:{total % 60:02d}'"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "hour": 23,
+        "minute": 50,
+        "shift": 20
+      },
+      "expected": "00:10"
+    },
+    {
+      "arguments": {
+        "hour": 0,
+        "minute": 5,
+        "shift": -10
+      },
+      "expected": "23:55"
+    },
+    {
+      "arguments": {
+        "hour": 12,
+        "minute": 3,
+        "shift": 0
+      },
+      "expected": "12:03"
+    },
+    {
+      "arguments": {
+        "hour": 1,
+        "minute": 1,
+        "shift": 2880
+      },
+      "expected": "01:01"
+    }
+  ]
+}

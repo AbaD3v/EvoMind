@@ -1,0 +1,67 @@
+{
+  "family": "key_value_lines",
+  "user": "Разбери текст настроек: бери строки с символом =, дели по первому = и убирай пробелы по краям. Пустые ключи пропусти. При повторе ключа выигрывает последняя строка.",
+  "query": "разбор строк ключ равно значение",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "key_value_lines",
+    "description": "Извлекает пары ключ–значение из строк.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    result = {}\n    for line in arguments['text'].splitlines():\n        if '=' in line:\n            key, value = line.split('=', 1)\n            if key.strip():\n                result[key.strip()] = value.strip()\n    return result"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "a=1\na=2"
+      },
+      "expected": {
+        "a": "2"
+      }
+    },
+    {
+      "arguments": {
+        "text": " path = x=y "
+      },
+      "expected": {
+        "path": "x=y"
+      }
+    },
+    {
+      "arguments": {
+        "text": "=x\nignored"
+      },
+      "expected": {}
+    },
+    {
+      "arguments": {
+        "text": "a=\nb= 4"
+      },
+      "expected": {
+        "a": "",
+        "b": "4"
+      }
+    }
+  ]
+}

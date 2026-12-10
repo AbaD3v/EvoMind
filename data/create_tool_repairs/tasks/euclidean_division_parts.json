@@ -1,0 +1,114 @@
+{
+  "family": "euclidean_division_parts",
+  "user": "Для повторных расчётов подготовь целочисленное деление. Поле operands содержит [делимое, положительный делитель], оба числа целые. Верни [частное с округлением вниз, неотрицательный остаток].",
+  "query": "частное и остаток от целочисленного деления",
+  "errors": [
+    "literal_newline",
+    "single_quoted_name",
+    "unquoted_max_items"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer",
+          "minimum": 1
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(operands):\n    number, divisor = map(int, operands)\n    return [number // divisor, number % divisor]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "euclidean_division_parts",
+    "description": "Возвращает целую часть и остаток.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "operands": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "operands"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(arguments):\n    operands = arguments['operands']\n    number, divisor = map(int, operands)\n    return [number // divisor, number % divisor]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "operands": [
+          10,
+          3
+        ]
+      },
+      "expected": [
+        3,
+        1
+      ]
+    },
+    {
+      "arguments": {
+        "operands": [
+          -10,
+          3
+        ]
+      },
+      "expected": [
+        -4,
+        2
+      ]
+    },
+    {
+      "arguments": {
+        "operands": [
+          0,
+          7
+        ]
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "operands": [
+          8,
+          1.0
+        ]
+      },
+      "expected": [
+        8,
+        0
+      ]
+    }
+  ]
+}
