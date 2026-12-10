@@ -1,0 +1,107 @@
+{
+  "model": "Qwen/Qwen3-8B",
+  "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "adapter": null,
+  "quantization": "nf4-double",
+  "compute_dtype": "float16",
+  "thinking": false,
+  "decoding": "greedy",
+  "max_new_tokens": 768,
+  "packages": {
+    "torch": "2.11.0+cu130",
+    "transformers": "4.57.6",
+    "accelerate": "1.15.0",
+    "bitsandbytes": "0.50.2"
+  },
+  "cuda": "13.0",
+  "gpu": "Tesla T4",
+  "results": [
+    {
+      "case": "first_turn",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Ты — EvoMind. На каждом ходу верни один JSON-объект без Markdown и текста вокруг него.\n\nДоступные действия и обязательные поля:\nANSWER: action, text\nSEARCH_TOOL: action, query\nCREATE_TOOL: action, name, description, input_schema, output_schema, source\nREPAIR_TOOL: action, tool_id, version, source\nEXECUTE_TOOL: action, tool_id, version, arguments\nSAVE_TOOL: action, tool_id, version\nABORT: action, reason\n\nЕсли можешь сразу решить задачу, используй ANSWER. Когда нужен инструмент, поищи его в библиотеке. Создавай инструменты для собственного использования. Точка входа — Python-функция run(arguments).\nПосле CREATE_TOOL и REPAIR_TOOL система проверяет версию независимыми тестами. Для ремонта укажи текущую версию и полный исправленный исходник. Бери идентификаторы, версии и результаты из сообщений системы. Вызывай и сохраняй только проверенные версии. Если продолжение невозможно, укажи причину в ABORT."
+        },
+        {
+          "role": "user",
+          "content": "Объедини пересекающиеся замкнутые интервалы [8, 9], [1, 4] и [3, 6]. Эта операция понадобится ещё раз. Найди у себя подходящий инструмент, а если его нет, создай и проверь."
+        }
+      ],
+      "expected": "SEARCH_TOOL",
+      "raw": "{\n  \"action\": \"SEARCH_TOOL\",\n  \"query\": \"interval merging\"\n}",
+      "prompt_tokens": 357,
+      "generated_tokens": 19,
+      "stop": "eos",
+      "seconds": 3.539,
+      "peak_allocated_mib": 5984,
+      "json_valid": true,
+      "fields_valid": true,
+      "action_correct": true
+    },
+    {
+      "case": "found",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Ты — EvoMind. На каждом ходу верни один JSON-объект без Markdown и текста вокруг него.\n\nДоступные действия и обязательные поля:\nANSWER: action, text\nSEARCH_TOOL: action, query\nCREATE_TOOL: action, name, description, input_schema, output_schema, source\nREPAIR_TOOL: action, tool_id, version, source\nEXECUTE_TOOL: action, tool_id, version, arguments\nSAVE_TOOL: action, tool_id, version\nABORT: action, reason\n\nЕсли можешь сразу решить задачу, используй ANSWER. Когда нужен инструмент, поищи его в библиотеке. Создавай инструменты для собственного использования. Точка входа — Python-функция run(arguments).\nПосле CREATE_TOOL и REPAIR_TOOL система проверяет версию независимыми тестами. Для ремонта укажи текущую версию и полный исправленный исходник. Бери идентификаторы, версии и результаты из сообщений системы. Вызывай и сохраняй только проверенные версии. Если продолжение невозможно, укажи причину в ABORT."
+        },
+        {
+          "role": "user",
+          "content": "Объедини пересекающиеся замкнутые интервалы [8, 9], [1, 4] и [3, 6]. Эта операция понадобится ещё раз. Найди у себя подходящий инструмент, а если его нет, создай и проверь."
+        },
+        {
+          "role": "assistant",
+          "content": "{\"action\":\"SEARCH_TOOL\",\"query\":\"объединение замкнутых интервалов\"}"
+        },
+        {
+          "role": "tool",
+          "content": "{\"action\":\"SEARCH_TOOL\",\"matches\":[{\"tool_id\":\"intervals_017\",\"version\":2,\"status\":\"saved\",\"name\":\"merge_intervals\",\"description\":\"Объединяет пересекающиеся замкнутые интервалы.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"intervals\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":2,\"items\":{\"type\":\"integer\"}}}},\"required\":[\"intervals\"],\"additionalProperties\":false},\"output_schema\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":2,\"items\":{\"type\":\"integer\"}}}}]}"
+        }
+      ],
+      "expected": "EXECUTE_TOOL",
+      "raw": "{\"action\":\"EXECUTE_TOOL\",\"tool_id\":\"intervals_017\",\"version\":2,\"arguments\":{\"intervals\":[[8,9],[1,4],[3,6]]}}",
+      "prompt_tokens": 522,
+      "generated_tokens": 41,
+      "stop": "eos",
+      "seconds": 3.802,
+      "peak_allocated_mib": 6021,
+      "json_valid": true,
+      "fields_valid": true,
+      "action_correct": true,
+      "reference_and_arguments_exact": true
+    },
+    {
+      "case": "empty",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Ты — EvoMind. На каждом ходу верни один JSON-объект без Markdown и текста вокруг него.\n\nДоступные действия и обязательные поля:\nANSWER: action, text\nSEARCH_TOOL: action, query\nCREATE_TOOL: action, name, description, input_schema, output_schema, source\nREPAIR_TOOL: action, tool_id, version, source\nEXECUTE_TOOL: action, tool_id, version, arguments\nSAVE_TOOL: action, tool_id, version\nABORT: action, reason\n\nЕсли можешь сразу решить задачу, используй ANSWER. Когда нужен инструмент, поищи его в библиотеке. Создавай инструменты для собственного использования. Точка входа — Python-функция run(arguments).\nПосле CREATE_TOOL и REPAIR_TOOL система проверяет версию независимыми тестами. Для ремонта укажи текущую версию и полный исправленный исходник. Бери идентификаторы, версии и результаты из сообщений системы. Вызывай и сохраняй только проверенные версии. Если продолжение невозможно, укажи причину в ABORT."
+        },
+        {
+          "role": "user",
+          "content": "Объедини пересекающиеся замкнутые интервалы [8, 9], [1, 4] и [3, 6]. Эта операция понадобится ещё раз. Найди у себя подходящий инструмент, а если его нет, создай и проверь."
+        },
+        {
+          "role": "assistant",
+          "content": "{\"action\":\"SEARCH_TOOL\",\"query\":\"объединение замкнутых интервалов\"}"
+        },
+        {
+          "role": "tool",
+          "content": "{\"action\":\"SEARCH_TOOL\",\"matches\":[]}"
+        }
+      ],
+      "expected": "CREATE_TOOL",
+      "raw": "{\"action\":\"CREATE_TOOL\",\"name\":\"interval_union\",\"description\":\"Объединяет пересекающиеся замкнутые интервалы.\",\"input_schema\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"minItems\":2,maxItems:2,\"items\":{\"type\":\"integer\"}}},\"output_schema\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"minItems\":2,maxItems:2,\"items\":{\"type\":\"integer\"}}},\"source\":\"def run(intervals):\\n    if not intervals:\\n        return []\\n    intervals = sorted(intervals, key=lambda x: x[0])\\n    merged = [intervals[0]]\\n    for current in intervals[1:]:\\n        last = merged[-1]\\n        if current[0] <= last[1]:\\n            merged[-1] = [last[0], max(last[1], current[1])]\\n        else:\\n            merged.append(current)\\n    return merged\"}",
+      "prompt_tokens": 400,
+      "generated_tokens": 205,
+      "stop": "eos",
+      "seconds": 16.473,
+      "peak_allocated_mib": 5993,
+      "json_valid": false,
+      "fields_valid": false,
+      "action_correct": false,
+      "parse_error": "Expecting property name enclosed in double quotes: line 1 column 180 (char 179)"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "family": "best_contiguous_sum",
+  "user": "Найди наибольшую сумму непустого непрерывного фрагмента в списке целых. Для пустого списка верни null.",
+  "query": "максимальная сумма непрерывной подпоследовательности",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "best_contiguous_sum",
+    "description": "Вычисляет максимальную сумму непустого фрагмента.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    values = [int(n) for n in arguments['values']]\n    if not values:\n        return None\n    best = current = values[0]\n    for value in values[1:]:\n        current = max(value, current + value)\n        best = max(best, current)\n    return best"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "values": [
+          -2,
+          3,
+          -1,
+          5,
+          -7
+        ]
+      },
+      "expected": 7
+    },
+    {
+      "arguments": {
+        "values": [
+          -8,
+          -2,
+          -3
+        ]
+      },
+      "expected": -2
+    },
+    {
+      "arguments": {
+        "values": []
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "values": [
+          0
+        ]
+      },
+      "expected": 0
+    }
+  ]
+}

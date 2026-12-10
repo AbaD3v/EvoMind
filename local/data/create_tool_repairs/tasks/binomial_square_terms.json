@@ -1,0 +1,106 @@
+{
+  "family": "binomial_square_terms",
+  "user": "Запиши коэффициенты квадрата (a·x + b)² от старшей степени к младшей. В переданном объекте поле coefficients содержит [a, b]. Коэффициенты целые, нули сохраняй.",
+  "query": "коэффициенты квадрата линейного выражения",
+  "errors": [
+    "unquoted_type",
+    "unquoted_max_items",
+    "truncated_object"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(coefficients):\n    a, b = map(int, coefficients)\n    return [a * a, 2 * a * b, b * b]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "binomial_square_terms",
+    "description": "Возвращает коэффициенты при x², x и единице.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "coefficients": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "coefficients"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "source": "def run(arguments):\n    coefficients = arguments['coefficients']\n    a, b = map(int, coefficients)\n    return [a * a, 2 * a * b, b * b]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "coefficients": [
+          2,
+          3
+        ]
+      },
+      "expected": [
+        4,
+        12,
+        9
+      ]
+    },
+    {
+      "arguments": {
+        "coefficients": [
+          -1,
+          9
+        ]
+      },
+      "expected": [
+        1,
+        -18,
+        81
+      ]
+    },
+    {
+      "arguments": {
+        "coefficients": [
+          0,
+          2
+        ]
+      },
+      "expected": [
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "arguments": {
+        "coefficients": [
+          3.0,
+          0
+        ]
+      },
+      "expected": [
+        9,
+        0,
+        0
+      ]
+    }
+  ]
+}

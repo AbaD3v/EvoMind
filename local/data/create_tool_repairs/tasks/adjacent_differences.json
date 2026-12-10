@@ -1,0 +1,88 @@
+{
+  "family": "adjacent_differences",
+  "user": "Из списка целых показаний readings получи изменения между соседними записями. Каждое изменение равно следующему значению минус предыдущее. Если записей меньше двух, верни пустой список.",
+  "query": "разности между соседними показаниями",
+  "errors": [
+    "invalid_source_escape",
+    "unquoted_type",
+    "trailing_comma"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "source": "def run(arguments):\n    readings = arguments\n    return [int(b) - int(a) for a, b in zip(readings, readings[1:])]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "adjacent_differences",
+    "description": "Вычисляет приращения показаний.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "readings": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "readings"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "source": "def run(arguments):\n    readings = arguments['readings']\n    return [int(b) - int(a) for a, b in zip(readings, readings[1:])]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "readings": [
+          5,
+          9,
+          6
+        ]
+      },
+      "expected": [
+        4,
+        -3
+      ]
+    },
+    {
+      "arguments": {
+        "readings": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "readings": [
+          7
+        ]
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "readings": [
+          -2.0,
+          -2,
+          4
+        ]
+      },
+      "expected": [
+        0,
+        6
+      ]
+    }
+  ]
+}

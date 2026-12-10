@@ -1,0 +1,93 @@
+{
+  "family": "ancestor_chain",
+  "user": "По словарю ребёнок→родитель верни путь от заданного имени до корня, включая оба конца. При цикле верни null. Имя без родителя является корнем.",
+  "query": "путь от потомка до корня и обнаружение цикла",
+  "errors": [
+    "unquoted_type",
+    "literal_newline",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "ancestor_chain",
+    "description": "Строит цепочку предков.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "parents": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "parents",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    node = arguments['name']\n    parents = arguments['parents']\n    path = []\n    seen = set()\n    while node not in seen:\n        path.append(node)\n        seen.add(node)\n        if node not in parents:\n            return path\n        node = parents[node]\n    return None"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "parents": {
+          "C": "B",
+          "B": "A"
+        },
+        "name": "C"
+      },
+      "expected": [
+        "C",
+        "B",
+        "A"
+      ]
+    },
+    {
+      "arguments": {
+        "parents": {},
+        "name": "x"
+      },
+      "expected": [
+        "x"
+      ]
+    },
+    {
+      "arguments": {
+        "parents": {
+          "x": "x"
+        },
+        "name": "x"
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "parents": {
+          "a": "b",
+          "b": "c",
+          "c": "b"
+        },
+        "name": "a"
+      },
+      "expected": null
+    }
+  ]
+}

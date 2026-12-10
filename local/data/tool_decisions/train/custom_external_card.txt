@@ -1,0 +1,10 @@
+Прочитай https://www.sqlite.org/features.html и сверстай карточку с отдельными плитками для возможностей. Нужны HTML и CSS. | {"route":"web_design"}
+Для публичного профиля GitHub @octocat сделай авторскую тёмную карточку с CSS-градиентом. Возьми только реальные данные. | {"route":"web_design"}
+Хочу собственный HTML-макет для страницы https://www.w3.org/TR/css-grid-2/, с заголовком и блоком тезисов. | {"route":"web_design"}
+Открой https://www.python.org/about/ и оформи прочитанное в адаптивную карточку с двумя колонками, сверстай её сам. | {"route":"web_design"}
+Собери по странице https://duckdb.org/docs/ карточку продукта с нестандартной компоновкой. Код HTML и CSS сгенерируй по содержанию. | {"route":"web_design"}
+Найди страницу документации Pandoc и оформи её как карточку журнала с собственными шрифтами и отступами на CSS. | {"route":"web_design"}
+Сохрани веб-инструмент, который берёт публичный URL и верстает HTML-карточку с краткой выжимкой. Пример возьми из https://www.rfc-editor.org/rfc/rfc8259. | {"route":"web_design"}
+Из текста https://reproducible-builds.org/docs/ собери адаптивное превью с тремя смысловыми блоками и HTML-разметкой. | {"route":"web_design"}
+Прочитай https://www.geogebra.org/about и представь информацию отдельной HTML-карточкой с оформлением в CSS. | {"route":"web_design"}
+Сделай HTML и CSS на основе https://doc.rust-lang.org/book/ в стиле карточки книжной полки. Покажи её здесь. | {"route":"web_design"}

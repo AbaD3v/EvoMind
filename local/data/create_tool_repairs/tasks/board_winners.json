@@ -1,0 +1,89 @@
+{
+  "family": "board_winners",
+  "user": "По полю крестиков-ноликов 3×3 верни список знаков, у которых есть заполненная линия. Знаки X и O перечисляй в этом порядке. Точка означает пустую клетку. Обрабатывай и искусственные позиции с двумя победителями.",
+  "query": "проверка заполненных линий крестиков-ноликов",
+  "errors": [
+    "missing_schema_comma",
+    "unquoted_max_items",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "board_winners",
+    "description": "Перечисляет выигравшие знаки на поле 3×3.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[XO.]{3}(?![\\s\\S])"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    rows = arguments['rows']\n    lines = list(rows) + [''.join(col) for col in zip(*rows)]\n    lines += [''.join(rows[n][n] for n in range(3)), ''.join(rows[n][2-n] for n in range(3))]\n    return [mark for mark in ['X', 'O'] if mark * 3 in lines]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rows": [
+          "XXX",
+          "...",
+          "..."
+        ]
+      },
+      "expected": [
+        "X"
+      ]
+    },
+    {
+      "arguments": {
+        "rows": [
+          "..O",
+          ".O.",
+          "O.."
+        ]
+      },
+      "expected": [
+        "O"
+      ]
+    },
+    {
+      "arguments": {
+        "rows": [
+          "XXX",
+          "OOO",
+          "..."
+        ]
+      },
+      "expected": [
+        "X",
+        "O"
+      ]
+    },
+    {
+      "arguments": {
+        "rows": [
+          "X.O",
+          ".X.",
+          "OO."
+        ]
+      },
+      "expected": []
+    }
+  ]
+}

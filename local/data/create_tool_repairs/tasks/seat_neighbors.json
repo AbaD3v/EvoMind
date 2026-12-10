@@ -1,0 +1,99 @@
+{
+  "family": "seat_neighbors",
+  "user": "Назови соседей указанного места за круглым столом. Поля объекта — имена seats по кругу и номер index с нуля. Верни список [слева, справа]. Если индекс вне списка, верни null. У единственного гостя оба соседа — он сам.",
+  "query": "соседи за круглым столом",
+  "errors": [
+    "missing_colon",
+    "literal_newline",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "seat_neighbors",
+    "description": "Возвращает предыдущего и следующего гостя по кругу.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "seats": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "index": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seats",
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    seats = arguments['seats']\n    i = int(arguments['index'])\n    if not 0 <= i < len(seats):\n        return None\n    return [seats[i - 1], seats[(i + 1) % len(seats)]]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "seats": [
+          "Ян",
+          "Ли",
+          "Эм"
+        ],
+        "index": 0
+      },
+      "expected": [
+        "Эм",
+        "Ли"
+      ]
+    },
+    {
+      "arguments": {
+        "seats": [
+          "Ян"
+        ],
+        "index": 0
+      },
+      "expected": [
+        "Ян",
+        "Ян"
+      ]
+    },
+    {
+      "arguments": {
+        "seats": [
+          "А",
+          "Б",
+          "В"
+        ],
+        "index": 2
+      },
+      "expected": [
+        "Б",
+        "А"
+      ]
+    },
+    {
+      "arguments": {
+        "seats": [],
+        "index": -1
+      },
+      "expected": null
+    }
+  ]
+}

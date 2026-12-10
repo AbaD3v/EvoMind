@@ -124,14 +124,17 @@ class Library:
             row = db.execute("SELECT record FROM tools WHERE operation = ?", (operation,)).fetchone()
         return parse(row[0]) if row else None
 
-    def find_version(self, tool_id, version):
+    def iter_versions(self, tool_id):
         uri = self.path.resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             for (raw,) in db.execute("SELECT record FROM tools"):
                 tool = readable_tool_record(raw)
-                if tool is not None and tool["tool_id"] == tool_id and tool["version"] == version:
-                    return tool
-        return None
+                if tool is not None and tool["tool_id"] == tool_id:
+                    yield tool
+
+    def find_version(self, tool_id, version):
+        with closing(self.iter_versions(tool_id)) as records:
+            return next((tool for tool in records if tool["version"] == version), None)
 
     def save(self, operation, tool):
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -191,15 +194,16 @@ def _words(text):
     return set(re.findall(r"[^\W_]{3,}", text.casefold()))
 
 
-def read_tool_inventory(path, *, with_schemas=False):
+def read_tool_inventory(path, *, with_schemas=False, archived=False):
     if not path.is_file():
         return [], 0
     cards = []
     unreadable = 0
     fields = (*CATALOG_FIELDS, "kind") if with_schemas else PUBLIC_INFO_FIELDS
     uri = path.resolve().as_uri() + "?mode=ro"
+    condition = "operation LIKE '@revision:%'" if archived else "operation NOT LIKE '@revision:%'"
     with closing(sqlite3.connect(uri, uri=True)) as db:
-        for (raw,) in db.execute("SELECT record FROM tools WHERE operation NOT LIKE '@revision:%' ORDER BY operation"):
+        for (raw,) in db.execute(f"SELECT record FROM tools WHERE {condition} ORDER BY operation"):
             tool = readable_tool_record(raw)
             if tool is None:
                 unreadable += 1
@@ -208,8 +212,8 @@ def read_tool_inventory(path, *, with_schemas=False):
     return cards, unreadable
 
 
-def list_saved_tools(path, *, with_schemas=False):
-    cards, _ = read_tool_inventory(path, with_schemas=with_schemas)
+def list_saved_tools(path, *, with_schemas=False, archived=False):
+    cards, _ = read_tool_inventory(path, with_schemas=with_schemas, archived=archived)
     return cards
 
 

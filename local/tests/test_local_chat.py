@@ -4,7 +4,9 @@ import re
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, redirect_stderr
+from fractions import Fraction
+from io import StringIO
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -13,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from deploy.local import LocalChatHandler, create_server, tailscale_hostname
+from deploy.local import LocalChatHandler, create_server, main, tailscale_hostname
 from deploy.local_ui import DEFAULT_LAYOUT, FILENAME, LocalUIButtons
 from deploy.zerogpu.space_state import SpaceLibrary
 from evomind.agent import Library
@@ -23,9 +25,9 @@ from evomind.ui_customization import plan_ui_edits
 
 
 @contextmanager
-def running_server(model, library, *, ui_directory=None, tailscale_host=None):
+def running_server(model, library, *, ui_directory=None, tailscale_host=None, tools_only=False):
     with patch.object(LocalChatHandler, "log_message"), create_server(
-        model, library, port=0, ui_directory=ui_directory, tailscale_host=tailscale_host
+        model, library, port=0, ui_directory=ui_directory, tailscale_host=tailscale_host, tools_only=tools_only
     ) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -37,6 +39,49 @@ def running_server(model, library, *, ui_directory=None, tailscale_host=None):
 
 
 class LocalChatTests(unittest.TestCase):
+    def test_second_instance_reports_the_port_before_loading_the_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            with create_server(None, library, port=0) as first:
+                port = str(first.server_port)
+                argv = ["deploy.local", "--port", port, "--no-browser"]
+                with (patch("sys.argv", argv), patch("deploy.local.active_local_adapter", return_value=Path(directory)),
+                      patch("deploy.local.local_weight_index", return_value={}),
+                      patch("deploy.local.load_library", return_value=library),
+                      patch("deploy.local.load_generator") as load, redirect_stderr(StringIO()) as stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        main()
+                self.assertEqual(caught.exception.code, 1)
+                self.assertIn(f"Не удалось открыть порт {port}", stderr.getvalue())
+                load.assert_not_called()
+
+    def test_tools_only_serves_formulas_and_existing_tools_without_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            with running_server(None, library, tools_only=True) as base:
+                with urlopen(base, timeout=6) as response:
+                    self.assertIn(b'<meta name="evomind-tools-only" content="true">', response.read())
+
+                def answer(message):
+                    request = Request(base + "/api/chat", json.dumps({"message": message}).encode(),
+                                      {"Content-Type": "application/json"})
+                    with urlopen(request, timeout=6) as response:
+                        return [json.loads(line) for line in response][-1]
+
+                self.assertEqual(answer("2^3 + 1")["numeric_result"], "9")
+                self.assertEqual(answer("Сложи 10 и 4.")["numeric_result"], "14")
+                chain = answer("Вычисли разность 9 и 4, затем утрой её и прибавь 2.")
+                self.assertEqual(chain["numeric_result"], "17")
+                self.assertIn("workflow_draft", chain)
+                remainder = answer("Найди периметр прямоугольника со сторонами 0,4 и 0,35, после чего "
+                                   "найди остаток от деления полученного результата на 0,1.")
+                self.assertEqual(remainder["numeric_result"], "0")
+                self.assertEqual(answer('Вызови инструмент «math:multiply» v1 с аргументами {"a":3,"b":7}.')
+                                 ["numeric_result"], "21")
+                unsupported = answer("Напиши короткое стихотворение о степи.")
+                self.assertFalse(unsupported["ok"])
+                self.assertIn("Для этого запроса нужна Qwen", unsupported["text"])
+
     def test_private_proxy_allows_only_the_configured_site_and_keeps_loopback_working(self):
         host = tailscale_hostname("Workstation.Example.ts.net.")
         with tempfile.TemporaryDirectory() as directory:
@@ -158,7 +203,9 @@ class LocalChatTests(unittest.TestCase):
                         post("chat", message="Привет.", request_id="another")
                     with draining.exception as response:
                         self.assertEqual(response.code, 409)
-                        self.assertIn("завершает отменённый запрос", json.load(response)["error"])
+                        payload = json.load(response)
+                        self.assertEqual(payload["code"], "model_stopping")
+                        self.assertIn("завершает отменённый запрос", payload["error"])
                 finally:
                     release.set()
 
@@ -218,6 +265,32 @@ class LocalChatTests(unittest.TestCase):
                 self.assertEqual(unknown.exception.code, 404)
                 unknown.exception.close()
 
+    def test_a_stream_error_replays_a_terminal_answer_and_releases_the_model(self):
+        def events(message, _model, _library, *, cancel_event, **_kwargs):
+            if message == "Прерванный поток":
+                yield {"type": "step", "id": 1, "status": "running"}
+                cancel_event.set()
+                raise ValueError("Unexpected render error")
+            yield {"type": "answer", "text": "Готово.", "ok": True}
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            with patch("deploy.local.stream_events", events), running_server(None, library) as base:
+                def send(message, request_id):
+                    body = json.dumps({"message": message, "request_id": request_id}).encode()
+                    request = Request(base + "/api/chat", body, {"Content-Type": "application/json"})
+                    with urlopen(request, timeout=6) as response:
+                        return [json.loads(line) for line in response]
+
+                with self.assertLogs("deploy.local", level="ERROR"):
+                    failure = send("Прерванный поток", "broken")
+                self.assertEqual([frame["type"] for frame in failure], ["step", "answer"])
+                self.assertFalse(failure[-1]["ok"])
+                self.assertIn("Не удалось завершить запрос EvoMind", failure[-1]["text"])
+                with urlopen(base + "/api/chat/resume?request_id=broken", timeout=6) as response:
+                    self.assertEqual([json.loads(line) for line in response], failure)
+                self.assertTrue(send("Новый запрос", "next")[-1]["ok"])
+
     def test_tool_details_read_the_exact_version_without_changing_the_library(self):
         with tempfile.TemporaryDirectory() as directory:
             library = SpaceLibrary(Path(directory) / "tools.sqlite")
@@ -270,6 +343,47 @@ class LocalChatTests(unittest.TestCase):
                 with urlopen(run, timeout=6) as response:
                     self.assertEqual(response.read(), b"14")
             self.assertEqual(library.path.read_bytes(), before)
+
+    def test_copied_tool_call_reopens_an_archived_implementation_in_chat(self):
+        def model(*args):
+            self.fail("An explicit tool ID, version and arguments do not require generation")
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            tools = Library(library.path)
+            first = {"tool_id": "t_scale", "version": 1, "name": "Масштабирование", "description": "Умножает число.",
+                     "input_schema": {"type": "object", "properties": {"value": {"type": "integer"}},
+                                      "required": ["value"], "additionalProperties": False},
+                     "output_schema": {"type": "integer"}, "source": "def run(arguments):\n    return 2 * arguments['value']"}
+            tools.save("scale", first)
+            tools.save_revision(first, {**first, "version": 2, "source": first["source"].replace("2 *", "3 *")})
+
+            with running_server(model, library) as base:
+                def answer(message, **context):
+                    payload = json.dumps({"message": message, **context}).encode()
+                    request = Request(base + "/api/chat", payload, {"Content-Type": "application/json"})
+                    with urlopen(request, timeout=6) as response:
+                        return [json.loads(line) for line in response][-1]
+
+                for version in (1, 2):
+                    with urlopen(f"{base}/api/tool?id=t_scale&version={version}", timeout=6) as response:
+                        details = json.load(response)
+                    self.assertEqual(details["version"], version)
+                    self.assertEqual(details["versions"], [2, 1])
+
+                old = answer('Вызови инструмент «t_scale» v1 с аргументами {"value":7}.')
+                self.assertTrue(old["ok"], old["text"])
+                self.assertEqual(old["numeric_result"], "14")
+                self.assertEqual(old["tool_refs"][0]["version"], 1)
+                current = answer('Вызови инструмент «t_scale» с аргументами {"value":7}.')
+                self.assertEqual(current["numeric_result"], "21")
+                earlier = {"question": "Первый расчёт", "answer": "Результат — 14.", "result": "14"}
+                follow_up = answer("Примени инструмент «Масштабирование» v1 к результату предыдущего ответа.",
+                                   previous_turn=earlier)
+                self.assertEqual(follow_up["numeric_result"], "28")
+                missing = answer('Вызови инструмент «t_scale» v5 с аргументами {"value":7}.')
+                self.assertFalse(missing["ok"])
+                self.assertIn("Доступные версии — 1, 2.", missing["text"])
 
     def test_manual_run_uses_the_exact_version_and_preserves_json_integers(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -479,9 +593,9 @@ class LocalChatTests(unittest.TestCase):
             if prompt == first_question:
                 arguments = {"a": 7, "b": 2}
             elif prompt.startswith("{") and json.loads(prompt)["question"] == follow_up:
-                self.assertEqual(json.loads(prompt)["previous_turn"]["result"], "14")
-                self.assertIn("Ход из previous_turn уже выполнен", messages[0]["content"])
-                arguments = {"a": 14, "b": 3}
+                self.assertEqual(json.loads(prompt)["referenced_result"], 14)
+                self.assertEqual(list(schema["properties"]), ["tool_id"])
+                return '{"tool_id":"math:multiply"}'
             else:
                 return '{"operation":"direct_answer"}' if "operation" in schema["anyOf"][0]["properties"] else (
                     '{"action":"ANSWER","text":"Какое число утроить?"}')
@@ -507,6 +621,32 @@ class LocalChatTests(unittest.TestCase):
                 self.assertEqual(invalid.exception.code, 400)
                 invalid.exception.close()
         self.assertEqual(calls[2:], [follow_up, follow_up])
+
+    def test_follow_up_preserves_a_fraction_result_across_chat_turns(self):
+        def model(*args):
+            self.fail("Known operations on exact fractions do not require a model call")
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            with running_server(model, library) as base:
+                def chat(**data):
+                    request = Request(base + "/api/chat", json.dumps(data).encode(), {"Content-Type": "application/json"})
+                    with urlopen(request, timeout=6) as response:
+                        return [json.loads(line) for line in response][-1]
+
+                question = "Вычисли выражение 1/3."
+                first = chat(message=question)
+                self.assertTrue(first["ok"])
+                self.assertEqual(json.loads(first["result_json"]), "1/3")
+                previous = {"question": question, "answer": first["presentation"]["lead"],
+                            "turn": 1, "result": first["result_json"]}
+                triple = chat(message="Теперь утрой.", previous_turn=previous)
+                self.assertEqual(triple["numeric_result"], "1")
+                latest = {"question": "Теперь утрой.", "answer": triple["presentation"]["lead"],
+                          "turn": 2, "result": triple["numeric_result"], "earlier": [previous]}
+                digit_text = "0.1234567890123456789"
+                product = chat(message=f"Умножь результат ответа №1 на {digit_text.replace('.', ',')}.", previous_turn=latest)
+                self.assertEqual(json.loads(product["result_json"]), str(Fraction(digit_text) / 3))
 
     def test_local_preview_revision_uses_previous_code_and_retains_source(self):
         preview = {"type": "html_card", "url": "https://example.org/", "title": "Sample",
@@ -671,6 +811,118 @@ class LocalChatTests(unittest.TestCase):
             self.assertEqual(undone["buttons"], before["buttons"])
             self.assertEqual(undone["overrides"], before["overrides"])
 
+    def test_history_folder_labels_are_editable_without_changing_row_actions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            editor = LocalUIButtons(Path(directory))
+            row_action = {"label": "Удалить чат", "placement": "history", "action": "trash_chat", "icon": "delete"}
+            add = [{"op": "add", "button": row_action}]
+            proposal = editor.propose_changes(editor.read()["revision"], add)
+            before = editor.apply(proposal["revision"], None, proposal["diff"], changes=add)
+            folders = {button["id"]: button["label"] for button in before["inventory"] if button["placement"] == "history_filters"}
+            self.assertEqual(folders, {"history-archive": "Архив", "history-trash": "Корзина"})
+            changes = [{"op": "update", "id": "history-trash", "patch": {"label": "Удалённые"}}]
+            proposal = editor.propose_changes(before["revision"], changes)
+            self.assertEqual(proposal["screen"]["overrides"], {"history-trash": {"label": "Удалённые"}})
+            self.assertEqual(editor.read(), before)
+            after = editor.apply(proposal["revision"], None, proposal["diff"], changes=changes)
+            self.assertEqual(after["buttons"], [row_action])
+            self.assertEqual(next(button["label"] for button in after["inventory"] if button["id"] == "history-trash"), "Удалённые")
+            reverted = editor.undo(after["revision"])
+            self.assertEqual(reverted["overrides"], {})
+
+    def test_explicit_library_button_request_goes_to_the_editor_directly(self):
+        question = ('Добавь в шапку кнопку «Библиотека расчётов» с иконкой из четырёх плиток. '
+                    'Пусть она открывает библиотеку инструментов.')
+        workspace = {"ui_buttons": []}
+
+        def unexpected_route(*_):
+            self.fail("The explicit button request does not need general routing")
+
+        self.assertEqual(route(question, unexpected_route, {}, [], interactive=True, workspace=workspace),
+                         {"operation": "edit_ui"})
+
+        def regular_route(*_):
+            return '{"operation":"direct_answer"}'
+
+        combined = question + " Потом перенеси поле ввода наверх."
+        self.assertEqual(route(combined, regular_route, {}, [], interactive=True, workspace=workspace),
+                         {"operation": "direct_answer"})
+        self.assertEqual(route(question, regular_route, {}, [], interactive=True), {"operation": "direct_answer"})
+
+    def test_history_trash_button_request_previews_a_row_action_before_applying(self):
+        question = "в левом сайдбаре добавь кнопку удалить чат в иконку каждого чата"
+        button = {"label": "Удалить чат", "placement": "history", "action": "trash_chat", "icon": "delete"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / FILENAME
+            library = SpaceLibrary(root / "tools.sqlite")
+            with running_server(None, library, ui_directory=root, tools_only=True) as base:
+                def post(path, data):
+                    request = Request(f"{base}{path}", json.dumps(data).encode(), {"Content-Type": "application/json"})
+                    return urlopen(request, timeout=6)
+
+                with post("/api/chat", {"message": question, "workspace": {"ui_editor": True}}) as response:
+                    answer = [json.loads(line) for line in response][-1]
+                self.assertTrue(answer["ok"], answer)
+                draft = answer["ui_code_proposal"]
+                self.assertEqual(draft["changes"], [{"op": "add", "button": button}])
+                edit = {key: draft[key] for key in ("revision", "changes")}
+                with post("/api/ui-buttons/preview", edit) as response:
+                    self.assertEqual(json.load(response)["screen"]["buttons"], [button])
+                self.assertFalse(source.exists())
+                with post("/api/ui-buttons/apply", {**edit, "diff": draft["diff"]}) as response:
+                    self.assertEqual(json.load(response)["buttons"], [button])
+                self.assertIn('"action": "trash_chat"', source.read_text(encoding="utf-8"))
+                with post("/api/chat", {"message": question, "workspace": {"ui_editor": True}}) as response:
+                    repeated = [json.loads(line) for line in response][-1]
+                self.assertIn("уже есть", repeated["text"])
+                self.assertNotIn("ui_code_proposal", repeated)
+
+    def test_editor_replans_a_no_op_and_updates_existing_chat_trash_confirmation(self):
+        button = {"label": "Удалить чат", "placement": "history", "action": "trash_chat", "icon": "delete"}
+        confirmation = {"title": "Переместить «{chat}»?", "confirm_label": "Да, в корзину", "accent": "purple"}
+        changes = [{"op": "update", "id": "custom:1", "patch": {"confirmation": confirmation}}]
+        question = "Перед удалением чата спроси «Переместить его в корзину?» и сделай подтверждение фиолетовым."
+        attempts = []
+
+        class Model:
+            def __call__(self, messages, schema):
+                return '{"operation":"edit_ui"}'
+
+            def plan_ui(self, messages, schema):
+                context = json.loads(messages[-1]["content"])
+                attempts.append(context)
+                if len(attempts) == 1:
+                    return json.dumps({"changes": [{"op": "update", "id": "custom:1", "patch": {"label": button["label"]}}]})
+                return json.dumps({"changes": changes})
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / FILENAME
+            before = f'export default {json.dumps({"buttons": [button], "previous": []})};\n'
+            source.write_text(before, encoding="utf-8")
+            library = SpaceLibrary(root / "tools.sqlite")
+            with running_server(Model(), library, ui_directory=root) as base:
+                def post(path, data):
+                    request = Request(f"{base}{path}", json.dumps(data).encode(), {"Content-Type": "application/json"})
+                    return urlopen(request, timeout=6)
+
+                with post("/api/chat", {"message": question, "workspace": {"ui_editor": True}}) as response:
+                    answer = [json.loads(line) for line in response][-1]
+                self.assertTrue(answer["ok"], answer)
+                self.assertEqual(len(attempts), 2)
+                self.assertIn("Эта правка уже применена.", attempts[1]["review_issue"])
+                draft = answer["ui_code_proposal"]
+                self.assertEqual(draft["changes"], changes)
+                edit = {key: draft[key] for key in ("revision", "changes")}
+                with post("/api/ui-buttons/preview", edit) as response:
+                    self.assertEqual(json.load(response)["screen"]["buttons"], [{**button, "confirmation": confirmation}])
+                self.assertEqual(source.read_text(encoding="utf-8"), before)
+                with post("/api/ui-buttons/apply", {**edit, "diff": draft["diff"]}) as response:
+                    state = json.load(response)
+                with post("/api/ui-buttons/undo", {"revision": state["revision"]}) as response:
+                    self.assertEqual(json.load(response)["buttons"], [button])
+
     def test_incomplete_button_plan_is_replanned_before_preview(self):
         inventory = [{"id": "new-chat", "builtin": True, "label": "Новый чат"},
                      {"id": "export-chat", "builtin": True, "label": "Скачать чат"}]
@@ -750,6 +1002,104 @@ class LocalChatTests(unittest.TestCase):
             saved = editor.apply(before["revision"], None, proposal["diff"], changes=changes)
             self.assertEqual(LocalUIButtons(root).read()["layout"]["blocks"], [{**block, **code}])
             self.assertEqual(editor.undo(saved["revision"])["layout"], before["layout"])
+
+    def test_explicit_widget_request_repairs_a_plan_that_only_adds_a_button(self):
+        question = "Добавь над перепиской виджет «Цель». Сделай зелёную шкалу."
+        block = {"type": "widget", "title": "Цель", "placement": "chat_top"}
+        source = {"html": '<progress max="100" data-bind="amount"></progress>', "css": "progress { width: 100%; }",
+                  "js": "function update() { return { amount: 0 }; }"}
+        attempts = []
+
+        class Model:
+            def __call__(self, messages, schema):
+                request = json.loads(messages[-1]["content"])
+                attempts.append(request)
+                if len(attempts) == 1:
+                    return json.dumps({"changes": [{"op": "add", "button": {
+                        "label": "Цель", "placement": "answer", "action": "focus_composer"}}]})
+                return json.dumps({"changes": [{"op": "add_block", "block": block}]})
+
+            def write_widget(self, messages, schema):
+                return json.dumps({**source, "js": "return { amount: 0 };"})
+
+            def review_chain(self, messages, schema):
+                assert "js" in json.loads(messages[-1]["content"])["changes"][0]["block"]
+                return '{"verdict":"missing","requested_count":1}'
+
+        built = {**block, **source, "js": "function update(action, values, state) {\nreturn { amount: 0 };\n}"}
+        self.assertEqual(plan_ui_edits(Model(), question, [], []), [{"op": "add_block", "block": built}])
+        self.assertIn("Запрошен новый виджет", attempts[1]["review_issue"])
+
+    def test_local_ui_cycle_repairs_a_browser_failure_before_preview_or_commit(self):
+        original = "Добавь над перепиской виджет “Цель — 20\u202f000 ₸"
+        block = {"type": "widget", "title": "Цель — 20\u202f000 ₸", "placement": "chat_top"}
+        source = {"html": '<button data-action="start">Начать</button>', "css": "button { color: white; }",
+                  "js": "function update(action, values, state) { return {}; }"}
+        failure = "Действие start. Обработчик вернул некорректное число."
+        repaired = []
+
+        class Model:
+            def __call__(self, messages, schema):
+                return '{"operation":"edit_ui"}'
+
+            def plan_ui(self, messages, schema):
+                return json.dumps({"changes": [{"op": "add_block", "block": block}]})
+
+            def review_chain(self, messages, schema):
+                changes = json.loads(messages[-1]["content"])["changes"]
+                assert "js" in changes[0]["block"]
+                return '{"verdict":"missing","requested_count":1}'
+
+            def write_widget(self, messages, schema):
+                context = json.loads(messages[1]["content"])
+                if "browser_error" in context:
+                    repaired.append(context["browser_error"])
+                    return json.dumps(source)
+                return json.dumps({**source, "js": "function update(action) { return { count: action === 'start' ? NaN : 0 }; }"})
+
+        for autonomous in (False, True):
+            with self.subTest(autonomous=autonomous), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / FILENAME
+                library = SpaceLibrary(root / "tools.sqlite")
+                with running_server(Model(), library, ui_directory=root) as base:
+                    def post(path, payload):
+                        request = Request(f"{base}{path}", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+                        return urlopen(request, timeout=6)
+
+                    feedback_path = "/api/chat/ui-check"
+                    request_id = "ui-cycle"
+                    request = {"message": original, "request_id": request_id,
+                               "workspace": {"ui_editor": True, "ui_checks": True, "ui_auto": autonomous}}
+                    with post("/api/chat", request) as response:
+                        events = []
+                        for line in response:
+                            frame = json.loads(line)
+                            events.append(frame)
+                            if frame["type"] != "ui_check":
+                                continue
+                            self.assertFalse(output.exists())
+                            if frame["number"] == 1:
+                                self.assertIn("NaN", frame["widgets"][0]["block"]["js"])
+                                observed = {"index": 0, "reason": failure}
+                            else:
+                                self.assertEqual(frame["widgets"][0]["block"]["js"], source["js"])
+                                observed = None
+                            with post(feedback_path, {"request_id": request_id, "number": frame["number"],
+                                                      "failure": observed}) as accepted:
+                                self.assertEqual(accepted.status, 202)
+                    self.assertTrue(events[-1]["ok"], events[-1])
+                    self.assertEqual([event["number"] for event in events if event["type"] == "ui_check"], [1, 2])
+                    self.assertEqual(output.exists(), autonomous)
+                    self.assertEqual(events[-1].get("ui_applied", False), autonomous)
+                    if autonomous:
+                        editor = LocalUIButtons(root)
+                        state = editor.read()
+                        self.assertEqual(state["layout"]["blocks"], [{**block, **source}])
+                        self.assertEqual(editor.undo(state["revision"])["layout"]["blocks"], [])
+                    else:
+                        self.assertEqual(events[-1]["ui_code_proposal"]["changes"], [{"op": "add_block", "block": {**block, **source}}])
+        self.assertEqual(repaired, [failure, failure])
 
     def test_followup_revises_latest_preview_in_place_and_preserves_sibling_edits(self):
         block = {"type": "widget", "placement": "chat_bottom", "title": "Конвертер",

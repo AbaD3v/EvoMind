@@ -1,0 +1,94 @@
+{
+  "family": "sales_quota_team",
+  "user": "Выбери продавцов для достижения целевой суммы: бери в порядке убывания продаж, при равенстве — по имени. Верни их имена, для цели 0 — пустой список, при недостижимой цели — null.",
+  "query": "наименьшая группа продавцов для достижения плана",
+  "errors": [
+    "literal_newline",
+    "unquoted_type",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "sales_quota_team",
+    "description": "Подбирает продавцов до достижения плана продаж.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "sales": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "sales",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    sales = {name: int(value) for name, value in arguments['sales'].items()}\n    target = int(arguments['target'])\n    picked = []\n    total = 0\n    for name in sorted(sales, key=lambda k: (-sales[k], k)):\n        if total >= target:\n            break\n        picked.append(name)\n        total += sales[name]\n    return picked if total >= target else None"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "sales": {
+          "B": 4,
+          "A": 4,
+          "C": 2
+        },
+        "target": 8
+      },
+      "expected": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "arguments": {
+        "sales": {},
+        "target": 0
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "sales": {
+          "a": 1
+        },
+        "target": 2
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "sales": {
+          "x": 9,
+          "y": 2
+        },
+        "target": 5
+      },
+      "expected": [
+        "x"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,9 @@
 import argparse
 import json
+import logging
 import os
 import re
+import socket
 import sqlite3
 import webbrowser
 from contextlib import ExitStack, closing
@@ -17,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 from jsonschema import Draft202012Validator, ValidationError
 from pydantic_monty import Monty, MontyError
 
-from deploy.local_chat import LocalChatRequests
+from deploy.local_chat import FAILED_FRAME, LocalChatRequests
 from deploy.guest_host import public_chat
 from deploy.local_library import restore_library
 from deploy.local_ui import LocalUIButtons, RevisionConflict, WIDGET_PREVIEW
@@ -26,15 +28,16 @@ from deploy.zerogpu.space_chat import stream_events
 from deploy.zerogpu.space_state import DB_FILE, EXPORT_FILE, SpaceLibrary, copy_database
 from evomind.agent import CATALOG_FIELDS, COMPUTE_WORKFLOW_KIND, PUBLIC_INFO_FIELDS, TOOL_ERRORS, Library, read_tool_inventory
 from evomind.answer import RESULT_CONTEXT_LIMIT
-from evomind.protocol import parse
+from evomind.protocol import GenerationCancelled, ModelResponseError, parse
 from evomind.tool_chain import (
     COMPUTE_TOOLS, WORKFLOW_COMPONENT_EXCLUSIONS, WORKFLOW_RECIPE, execute_computation, save_computation_workflow,
 )
-from evomind.ui_customization import APPEARANCE_SCHEMA
+from evomind.ui_customization import APPEARANCE_SCHEMA, UIEditRejected, revise_widget, widget_examples
 from evomind.web_tools import DESIGN, PREVIEW, public_url
 
 
 ROOT = Path(__file__).resolve().parents[1]
+LOGGER = logging.getLogger(__name__)
 WEB = ROOT / "web"
 MODEL_INDEX = "model.safetensors.index.json"
 MODEL_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json", MODEL_INDEX)
@@ -42,6 +45,7 @@ ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 HOST = "127.0.0.1"
 PORT = 8766
 MAX_MESSAGE_BYTES = 65_536
+UI_RUNTIME_ATTEMPTS = 3
 MAX_LIBRARY_BACKUP_BYTES = 64 * 1024 * 1024
 CONTEXT_LIMITS = {"question": 2_000, "answer": 1_200, "result": RESULT_CONTEXT_LIMIT}
 EARLIER_CONTEXT_LIMITS = {"question": 600, "answer": 600, "result": 400}
@@ -57,6 +61,7 @@ LOCAL_METADATA = (b'  <meta name="evomind-local" content="true">'
                   b'\n  <meta name="evomind-local-editing" content="true">'
                   b'\n  <meta name="evomind-local-ui-code" content="true">'
                   b'\n  <meta name="evomind-local-compute-workflow" content="true">')
+TOOLS_ONLY_METADATA = b'\n  <meta name="evomind-tools-only" content="true">'
 
 
 def _check_context_turn(turn, limits, *, extra=()):
@@ -91,6 +96,8 @@ def _previous_turn(data):
 WORKSPACE_SCHEMA = {"type": "object", "additionalProperties": False, "properties": {
     "appearance": APPEARANCE_SCHEMA,
     "ui_editor": {"type": "boolean"},
+    "ui_checks": {"type": "boolean"},
+    "ui_auto": {"type": "boolean"},
     "widget_preview": WIDGET_PREVIEW,
     "preview": {"anyOf": [PREVIEW, {**DESIGN, "properties": {
         **DESIGN["properties"], "link_label": {"type": "string", "maxLength": 60},
@@ -104,6 +111,10 @@ def _workspace(data):
     if workspace is None:
         return None
     Draft202012Validator(WORKSPACE_SCHEMA).validate(workspace)
+    if (workspace.get("ui_checks") or workspace.get("ui_auto")) and (
+        not workspace.get("ui_editor") or not workspace.get("ui_checks") or not data.get("request_id")
+    ):
+        raise ValueError("UI checks need a local resumable chat request")
     if "widget_preview" in workspace and (not workspace.get("ui_editor") or not any(
         change.get("block", {}).get("type") == "widget" for change in workspace["widget_preview"]["changes"]
     )):
@@ -146,10 +157,9 @@ def _tool_checks(recorded):
 class LocalChatHandler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript"}
 
-    def __init__(self, *args, generate, library, requests, manual_tool_lock, restore_lock, assets, ui_buttons,
+    def __init__(self, *args, library, requests, manual_tool_lock, restore_lock, assets, ui_buttons,
                  tailscale_host=None, **kwargs):
         self.tailscale_host = tailscale_host
-        self.generate = generate
         self.library = library
         self.requests = requests
         self.manual_tool_lock = manual_tool_lock
@@ -157,6 +167,10 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
         self.assets = assets
         self.ui_buttons = ui_buttons
         super().__init__(*args, directory=assets.directory, **kwargs)
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(30)
 
     def _headers(self, content_type, length=None, *, status=200, cache="no-store"):
         self.send_response(status)
@@ -239,22 +253,69 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
                 if not self._write_chat_frame(frame):
                     break
 
+    def _finish_ui_edit(self, request, message, workspace, revision, changes, answer):
+        proposal = self.ui_buttons.propose_changes(revision, changes)
+        if workspace.get("ui_checks"):
+            generate = self.server.generate
+            if hasattr(generate, "with_cancellation"):
+                generate = generate.with_cancellation(request.cancelled)
+            tests = {index: widget_examples(generate, message, change["block"]) for index, change in enumerate(changes)
+                     if change.get("block", {}).get("type") == "widget"}
+            for number in range(1, UI_RUNTIME_ATTEMPTS + 1):
+                widgets = [{"index": index, "block": changes[index]["block"], "tests": cases}
+                           for index, cases in tests.items()]
+                if not widgets:
+                    break
+                feedback = request.check_widgets(number, widgets)
+                if request.cancelled.is_set():
+                    raise GenerationCancelled()
+                if feedback is None:
+                    raise UIEditRejected("Браузер не завершил проверку виджета. Открой чат и повтори запрос.")
+                failure = feedback["failure"]
+                if failure is None:
+                    break
+                if number == UI_RUNTIME_ATTEMPTS:
+                    raise UIEditRejected(f"После {number} проверок виджет всё ещё выдаёт ошибку. {failure['reason']}")
+                request.publish(b'{"type":"ui_repair"}\n')
+                changes = revise_widget(generate, message, changes, failure["index"], "edit", feedback=failure["reason"])
+                if request.cancelled.is_set():
+                    raise GenerationCancelled()
+                proposal = self.ui_buttons.propose_changes(revision, changes)
+        if not workspace.get("ui_auto"):
+            answer["ui_code_proposal"] = proposal
+            return
+        if not request.begin_commit():
+            raise GenerationCancelled()
+        self.ui_buttons.apply(revision, None, proposal["diff"], changes=changes)
+        summary = "\n".join(f"- {item}" for item in proposal["summary"])
+        answer.update(text=f"Проверил и применил улучшение интерфейса.\n\n{summary}", ui_applied=True)
+
     def _generate_chat(self, request, message, previous_turn, workspace, *, write=None):
         answer = None
         ui_revision = None
-        if workspace and workspace.pop("ui_editor", False):
+
+        def validate_ui_changes(changes):
             try:
-                state = self.ui_buttons.read()
-            except (OSError, ValueError, ValidationError):
-                pass
-            else:
-                ui_revision = state["revision"]
-                workspace["ui_revision"] = ui_revision
-                workspace["ui_buttons"] = state["inventory"]
-                workspace["ui_layout"] = state["layout_inventory"]
+                self.ui_buttons.propose_changes(ui_revision, changes)
+            except RevisionConflict as error:
+                raise UIEditRejected(str(error)) from error
+            except OSError as error:
+                raise UIEditRejected("Не удалось прочитать код интерфейса для проверки.") from error
+
         try:
-            with closing(stream_events(message, self.generate, self.library, cancel_event=request.cancelled,
-                                       previous_turn=previous_turn, workspace=workspace)) as events:
+            if workspace and workspace.pop("ui_editor", False):
+                try:
+                    state = self.ui_buttons.read()
+                except (OSError, ValueError, ValidationError):
+                    pass
+                else:
+                    ui_revision = state["revision"]
+                    workspace["ui_revision"] = ui_revision
+                    workspace["ui_buttons"] = state["inventory"]
+                    workspace["ui_layout"] = state["layout_inventory"]
+            with closing(stream_events(message, self.server.generate, self.library, cancel_event=request.cancelled,
+                                       previous_turn=previous_turn, workspace=workspace,
+                                       validate_ui_changes=validate_ui_changes if ui_revision is not None else None)) as events:
                 for event in events:
                     if request.cancelled.is_set():
                         break
@@ -265,7 +326,7 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
                             changes = [{"op": "appearance", "patch": event.pop("appearance_patch")}]
                         if changes is not None:
                             try:
-                                event["ui_code_proposal"] = self.ui_buttons.propose_changes(ui_revision, changes)
+                                self._finish_ui_edit(request, message, workspace or {}, ui_revision, changes, event)
                             except (OSError, ValidationError):
                                 event.update(ok=False, text="Не удалось подготовить правку кода интерфейса.")
                             except ValueError as error:
@@ -285,7 +346,13 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
                         request.publish(frame)
                     elif not write(frame):
                         break
+        except GenerationCancelled:
+            pass
+        except Exception as error:
+            LOGGER.error("Local chat stream failed (%s)", type(error).__name__)
         finally:
+            if answer is None and not request.cancel_requested:
+                answer = FAILED_FRAME
             self.requests.finish(request, answer)
         if answer is not None and write is not None:
             write(answer)
@@ -295,6 +362,34 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
         if builtin is not None and builtin["version"] == version:
             return builtin
         return Library(self.library.path).find_version(tool_id, version)
+
+    def _tool_details(self, tool_id, version):
+        builtin = COMPUTE_TOOLS.get(tool_id)
+        tool = builtin if builtin is not None and builtin["version"] == version else None
+        versions = []
+        if tool is None:
+            records = list(Library(self.library.path).iter_versions(tool_id))
+            tool = next((record for record in records if record["version"] == version), None)
+            versions = sorted({record["version"] for record in records}, reverse=True)
+        if tool is None:
+            self.send_error(404, "Tool not found")
+            return
+        detail = {key: tool[key] for key in (*CATALOG_FIELDS, "source", "kind") if key in tool}
+        if len(versions) > 1:
+            detail["versions"] = versions
+        if tool.get("kind") == COMPUTE_WORKFLOW_KIND:
+            self._workflow_details(detail)
+        checks = _tool_checks(tool.get("checks"))
+        if checks:
+            detail["checks"] = checks
+        example = next((check["arguments"] for check in checks if check["passed"]), None)
+        if builtin is tool:
+            detail["builtin"] = True
+            if example is None:
+                example = json.dumps({"a": 2, "b": 3}, indent=2)
+        if example is not None:
+            detail["example"] = example
+        self._json_response(detail)
 
     def _workflow_details(self, detail):
         try:
@@ -411,7 +506,8 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
             return
         path = url.path
         if path in ("/", "/index.html"):
-            html = self.assets.index(LOCAL_METADATA)
+            metadata = LOCAL_METADATA + TOOLS_ONLY_METADATA if self.server.tools_only else LOCAL_METADATA
+            html = self.assets.index(metadata)
             self._headers("text/html; charset=utf-8", len(html))
             self.wfile.write(html)
         elif path == "/api/chat/resume":
@@ -440,22 +536,7 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 self.send_error(400, "Invalid tool ID or version")
                 return
-            tool = self._find_tool(tool_id, version)
-            if tool is None:
-                self.send_error(404, "Tool not found")
-                return
-            detail = {key: tool[key] for key in (*CATALOG_FIELDS, "source", "kind") if key in tool}
-            if tool.get("kind") == COMPUTE_WORKFLOW_KIND:
-                self._workflow_details(detail)
-            checks = _tool_checks(tool.get("checks"))
-            if checks:
-                detail["checks"] = checks
-            example = next((check["arguments"] for check in checks if check["passed"]), None)
-            if example is None and COMPUTE_TOOLS.get(tool_id) is tool:
-                example = json.dumps({"a": 2, "b": 3}, indent=2)
-            if example is not None:
-                detail["example"] = example
-            self._json_response(detail)
+            self._tool_details(tool_id, version)
         else:
             super().do_GET()
 
@@ -472,18 +553,20 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
         manual = url.path == "/api/tool/run"
         save_workflow = url.path == "/api/workflow"
         edit_ui = url.path in ("/api/ui-buttons/preview", "/api/ui-buttons/apply", "/api/ui-buttons/undo")
-        if not (manual or save_workflow or edit_ui) and self.path not in ("/api/chat", "/api/cancel"):
+        if not (manual or save_workflow or edit_ui) and self.path not in ("/api/chat", "/api/cancel", "/api/chat/ui-check"):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/json":
             self.send_error(415)
             return
+        chat = url.path == "/api/chat"
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            chat = url.path == "/api/chat"
             if not 0 < size <= (4 * 1024 * 1024 if edit_ui else 1024 * 1024 if chat else MAX_MESSAGE_BYTES):
                 raise ValueError
             body = self.rfile.read(size)
+            if len(body) != size:
+                raise ValueError
             data = parse(body) if manual or save_workflow else json.loads(body)
             if not isinstance(data, dict):
                 raise ValueError
@@ -507,6 +590,8 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
                 self._json_response({"error": "Проверь версию инструмента и аргументы JSON."}, status=400)
             elif save_workflow:
                 self._json_response({"error": "Проверь название и данные цепочки."}, status=400)
+            elif chat:
+                self._json_response({"error": "Не удалось прочитать сообщение."}, status=400)
             else:
                 self.send_error(400, "Invalid request")
             return
@@ -525,21 +610,37 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
                 return
             self._headers("application/json", 0, status=202 if self.requests.cancel(request_id) else 404)
             return
+        if self.path == "/api/chat/ui-check":
+            failure = data.get("failure")
+            number = data.get("number")
+            if (data.keys() != {"request_id", "number", "failure"} or request_id is None or type(number) is not int or
+                not 1 <= number <= UI_RUNTIME_ATTEMPTS or (failure is not None and (
+                    not isinstance(failure, dict) or failure.keys() != {"index", "reason"} or
+                    type(failure["index"]) is not int or not isinstance(failure["reason"], str) or
+                    not 0 < len(failure["reason"]) <= 500))):
+                self.send_error(400, "Invalid UI check")
+                return
+            request = self.requests.find(request_id)
+            accepted = request is not None and request.report_ui_check(number, failure)
+            self._headers("application/json", 0, status=202 if accepted else 409)
+            return
         message = data.get("message")
         if not isinstance(message, str) or not message.strip():
-            self.send_error(400, "Invalid message")
+            self._json_response({"error": "Напиши сообщение для EvoMind."}, status=400)
             return
         try:
             previous_turn = _previous_turn(data)
             workspace = _workspace(data)
         except (ValueError, ValidationError, RecursionError):
-            self.send_error(400, "Invalid chat context")
+            self._json_response({"error": "Не удалось прочитать контекст запроса."}, status=400)
             return
-        request = self.requests.begin(request_id)
+        request, model_stopping = self.requests.begin(request_id)
         if request is None:
-            error = ("Модель ещё завершает отменённый запрос. Попробуй снова чуть позже."
-                     if self.requests.is_cancelling() else "EvoMind уже обрабатывает запрос.")
-            self._json_response({"error": error}, status=409)
+            if model_stopping:
+                self._json_response({"code": "model_stopping",
+                                     "error": "Модель ещё завершает отменённый запрос. Попробуй снова чуть позже."}, status=409)
+            else:
+                self._json_response({"error": "EvoMind уже обрабатывает запрос."}, status=409)
             return
         message = message.strip()
         if request_id is not None:
@@ -548,8 +649,7 @@ class LocalChatHandler(SimpleHTTPRequestHandler):
             try:
                 worker.start()
             except RuntimeError:
-                self.requests.finish(request)
-                raise
+                self.requests.finish(request, FAILED_FRAME)
             self._stream_request(request)
         elif self._open_chat_stream():
             self._generate_chat(request, message, previous_turn, workspace, write=self._write_chat_frame)
@@ -594,12 +694,31 @@ def tailscale_hostname(value):
     return host
 
 
-def create_server(generate, library, port=PORT, *, ui_directory=None, tailscale_host=None):
-    handler = partial(LocalChatHandler, generate=generate, library=library, requests=LocalChatRequests(),
+class LocalHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        if os.name == "nt":
+            # Windows permits simultaneous binds to the same port with SO_REUSEADDR.
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def _tools_only_model(_messages, _schema):
+    raise ModelResponseError("Для этого запроса нужна Qwen. Запусти EvoMind в обычном режиме.")
+
+
+_tools_only_model.tools_only = True
+
+
+def create_server(generate, library, port=PORT, *, ui_directory=None, tailscale_host=None, tools_only=False):
+    handler = partial(LocalChatHandler, library=library, requests=LocalChatRequests(),
                       tailscale_host=tailscale_host,
                       manual_tool_lock=Lock(), restore_lock=Lock(), assets=LocalWebAssets(WEB),
                       ui_buttons=LocalUIButtons(WEB if ui_directory is None else ui_directory))
-    return ThreadingHTTPServer((HOST, port), handler)
+    server = LocalHTTPServer((HOST, port), handler)
+    server.generate = _tools_only_model if tools_only else generate
+    server.tools_only = tools_only
+    return server
 
 
 def load_library(directory, adapter):
@@ -687,26 +806,11 @@ def check_generation(generate):
             raise RuntimeError(f"Некорректный результат проверки модели: {result}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="EvoMind на локальной NVIDIA GPU")
-    parser.add_argument("--check", action="store_true", help="проверить генерацию на GPU и завершиться")
-    parser.add_argument("--no-browser", action="store_true", help="запустить без открытия браузера")
-    parser.add_argument("--port", type=int, default=PORT, help="порт локального чата")
-    parser.add_argument("--adapter-dir", type=Path, help="папка адаптера для выбора цели и планирования")
-    parser.add_argument("--tailscale-host", type=tailscale_hostname, help="DNS-имя ПК для доступа через Tailscale Serve")
-    args = parser.parse_args()
-
-    model_dir = Path(os.getenv("EVOMIND_MODEL_DIR") or ROOT / "models").expanduser().resolve()
-    try:
-        adapter = active_local_adapter(model_dir, args.adapter_dir)
-        index = local_weight_index(model_dir, adapter=adapter)
-    except (OSError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
+def load_generator(model_dir, index, adapter):
     import torch
 
     if not torch.cuda.is_available():
-        parser.exit(1, "CUDA недоступна. Проверь драйвер NVIDIA и установку PyTorch с CUDA.\n")
+        raise SystemExit("CUDA недоступна. Проверь драйвер NVIDIA и установку PyTorch с CUDA.")
 
     device = torch.cuda.get_device_properties(0)
     print(f"GPU: {device.name} ({device.total_memory / 2**30:.1f} GiB)", flush=True)
@@ -727,26 +831,62 @@ def main():
     processor = WindowsLogitsProcessor if os.name == "nt" else LogitsProcessor
     try:
         model, tokenizer = load_local_qwen(model_dir, index, adapter=adapter)
-        generate = StructuredQwen(model, tokenizer, logits_processor=processor, adapted_decisions=adapter != model_dir)
-    except torch.cuda.OutOfMemoryError:
-        parser.exit(1, "Не хватило видеопамяти для Qwen3-8B. Закрой приложения, использующие GPU, и запусти EvoMind снова.\n")
+        return StructuredQwen(model, tokenizer, logits_processor=processor, adapted_decisions=adapter != model_dir)
+    except torch.cuda.OutOfMemoryError as error:
+        raise SystemExit("Не хватило видеопамяти для Qwen3-8B. Закрой приложения, использующие GPU, "
+                         "и запусти EvoMind снова.") from error
     except OSError as error:
         if os.name == "nt" and (getattr(error, "winerror", None) == 1455 or "os error 1455" in str(error)):
-            parser.exit(1, "Windows не хватило доступной памяти и файла подкачки при загрузке Qwen3-8B (1455). "
-                        "Закрой приложения, которые занимают много памяти, и запусти EvoMind снова.\n")
+            raise SystemExit("Windows не хватило доступной памяти и файла подкачки при загрузке Qwen3-8B (1455). "
+                             "Закрой приложения, которые занимают много памяти, и запусти EvoMind снова.") from error
         raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Локальный EvoMind")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="проверить генерацию на GPU и завершиться")
+    mode.add_argument("--tools-only", action="store_true", help="открыть формулы и библиотеку без модели и CUDA")
+    parser.add_argument("--no-browser", action="store_true", help="запустить без открытия браузера")
+    parser.add_argument("--port", type=int, default=PORT, help="порт локального чата")
+    parser.add_argument("--adapter-dir", type=Path, help="папка адаптера для выбора цели и планирования")
+    parser.add_argument("--tailscale-host", type=tailscale_hostname, help="DNS-имя ПК для доступа через Tailscale Serve")
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("Порт должен быть числом от 0 до 65535.")
+
+    model_dir = Path(os.getenv("EVOMIND_MODEL_DIR") or ROOT / "models").expanduser().resolve()
+    if not args.tools_only:
+        try:
+            adapter = active_local_adapter(model_dir, args.adapter_dir)
+            index = local_weight_index(model_dir, adapter=adapter)
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"{error}\n")
+
     if args.check:
+        import torch
+
+        generate = load_generator(model_dir, index, adapter)
         check_generation(generate)
         print(f"Проверка пройдена. Пиковая память PyTorch: {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB")
         return
 
     local_data = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share")
     library = load_library(Path(os.getenv("EVOMIND_LOCAL_DIR") or local_data / "EvoMind" / "local"), model_dir)
-    with create_server(generate, library, args.port, tailscale_host=args.tailscale_host) as server, ExitStack() as stack:
-        try:
-            stack.enter_context(public_chat(server.server_port))
-        except (OSError, ValueError) as error:
-            print(f"Публичный чат недоступен: {error}", flush=True)
+    try:
+        server = create_server(None, library, args.port, tailscale_host=args.tailscale_host, tools_only=args.tools_only)
+    except OSError as error:
+        parser.exit(1, f"Не удалось открыть порт {args.port} ({error}). "
+                    "Если EvoMind уже запущен, открой его в браузере или укажи другой --port.\n")
+    with server, ExitStack() as stack:
+        if args.tools_only:
+            print("Режим без модели. Доступны числовые формулы и готовые инструменты.", flush=True)
+        else:
+            server.generate = load_generator(model_dir, index, adapter)
+            try:
+                stack.enter_context(public_chat(server.server_port))
+            except (OSError, ValueError) as error:
+                print(f"Публичный чат недоступен: {error}", flush=True)
         url = f"http://{HOST}:{server.server_port}/"
         print(f"EvoMind открыт по адресу {url}\nОстановка: Ctrl+C", flush=True)
         if not args.no_browser:

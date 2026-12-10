@@ -1,0 +1,67 @@
+{
+  "family": "encode_radix",
+  "user": "Представь целое число в системе счисления от 2 до 36. Для цифр выше девяти используй заглавные латинские буквы, знак минус сохрани.",
+  "query": "запись целого числа в заданном основании",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "encode_radix",
+    "description": "Кодирует целое число в позиционной системе счисления.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "base": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 36
+        }
+      },
+      "required": [
+        "number",
+        "base"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    value, base = int(arguments['number']), int(arguments['base'])\n    digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'\n    n = abs(value)\n    out = ''\n    while n:\n        n, digit = divmod(n, base)\n        out = digits[digit] + out\n    return ('-' if value < 0 else '') + (out or '0')"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "number": 255,
+        "base": 16
+      },
+      "expected": "FF"
+    },
+    {
+      "arguments": {
+        "number": -10,
+        "base": 2
+      },
+      "expected": "-1010"
+    },
+    {
+      "arguments": {
+        "number": 0,
+        "base": 8
+      },
+      "expected": "0"
+    },
+    {
+      "arguments": {
+        "number": 35,
+        "base": 36
+      },
+      "expected": "Z"
+    }
+  ]
+}

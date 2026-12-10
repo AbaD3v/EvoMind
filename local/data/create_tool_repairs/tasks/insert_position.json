@@ -1,0 +1,80 @@
+{
+  "family": "insert_position",
+  "user": "Для списка целых чисел, упорядоченного по возрастанию с возможными повторами, найди индекс вставки target перед всеми равными. Индексы начинаются с нуля.",
+  "query": "левая позиция вставки в отсортированный список",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "insert_position",
+    "description": "Находит первую подходящую позицию вставки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "ordered": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "target": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ordered",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    items, target = arguments['ordered'], arguments['target']\n    lo, hi = 0, len(items)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if items[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "ordered": [
+          1,
+          3,
+          3,
+          8
+        ],
+        "target": 3
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "ordered": [],
+        "target": 2
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "ordered": [
+          -2,
+          5
+        ],
+        "target": 9
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "ordered": [
+          4,
+          7
+        ],
+        "target": 0
+      },
+      "expected": 0
+    }
+  ]
+}

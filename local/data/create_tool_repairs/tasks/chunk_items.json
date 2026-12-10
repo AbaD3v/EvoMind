@@ -1,0 +1,103 @@
+{
+  "family": "chunk_items",
+  "user": "Разложи список товаров по страницам по size штук в исходном порядке. Последняя страница может быть короче.",
+  "query": "разбивка списка товаров на страницы",
+  "errors": [
+    "literal_newline",
+    "unquoted_type",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "chunk_items",
+    "description": "Делит список на последовательные страницы.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "items",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "source": "def run(arguments):\n    items, size = arguments['items'], int(arguments['size'])\n    return [items[n:n + size] for n in range(0, len(items), size)]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "items": [
+          "a",
+          "b",
+          "c"
+        ],
+        "size": 2
+      },
+      "expected": [
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ]
+    },
+    {
+      "arguments": {
+        "items": [],
+        "size": 3
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "items": [
+          "x",
+          "y"
+        ],
+        "size": 1
+      },
+      "expected": [
+        [
+          "x"
+        ],
+        [
+          "y"
+        ]
+      ]
+    },
+    {
+      "arguments": {
+        "items": [
+          "z"
+        ],
+        "size": 4
+      },
+      "expected": [
+        [
+          "z"
+        ]
+      ]
+    }
+  ]
+}

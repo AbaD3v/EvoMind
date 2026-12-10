@@ -1,0 +1,83 @@
+{
+  "family": "running_balance",
+  "user": "Даны изменения баланса по операциям. Построй список остатков после каждой операции, начав с нуля. Начальный ноль отдельно не выводи.",
+  "query": "накопительный баланс по операциям",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "running_balance",
+    "description": "Вычисляет остаток после каждой операции.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "source": "def run(arguments):\n    balance = 0\n    result = []\n    for change in arguments['changes']:\n        balance += int(change)\n        result.append(balance)\n    return result"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "changes": [
+          7,
+          -2,
+          -9
+        ]
+      },
+      "expected": [
+        7,
+        5,
+        -4
+      ]
+    },
+    {
+      "arguments": {
+        "changes": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "changes": [
+          0,
+          0
+        ]
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "changes": [
+          -2,
+          2
+        ]
+      },
+      "expected": [
+        -2,
+        0
+      ]
+    }
+  ]
+}

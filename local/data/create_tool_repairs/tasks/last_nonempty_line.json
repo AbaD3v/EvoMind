@@ -1,0 +1,63 @@
+{
+  "family": "last_nonempty_line",
+  "user": "Из многострочного текста в поле report верни последнюю непустую строку без пробелов по краям. Строки, состоящие из пробельных символов, пропусти. Когда подходящей строки нет, верни пустую.",
+  "query": "последняя непустая строка отчёта",
+  "errors": [
+    "trailing_comma",
+    "invalid_source_escape",
+    "truncated_object"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    report = arguments\n    for line in reversed(report.splitlines()):\n        value = line.strip()\n        if value:\n            return value\n    return ''"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "last_nonempty_line",
+    "description": "Берёт последнюю строку с содержимым.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "report": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    report = arguments['report']\n    for line in reversed(report.splitlines()):\n        value = line.strip()\n        if value:\n            return value\n    return ''"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "report": "a\n b \n  \n"
+      },
+      "expected": "b"
+    },
+    {
+      "arguments": {
+        "report": " \n\t"
+      },
+      "expected": ""
+    },
+    {
+      "arguments": {
+        "report": "одна"
+      },
+      "expected": "одна"
+    },
+    {
+      "arguments": {
+        "report": "\na\r\n b c\r\n\t"
+      },
+      "expected": "b c"
+    }
+  ]
+}

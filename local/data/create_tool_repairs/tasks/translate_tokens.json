@@ -1,0 +1,99 @@
+{
+  "family": "translate_tokens",
+  "user": "В последовательности кодов замени каждый код по справочнику ровно один раз. Неизвестные коды оставь как есть. Верни список в исходном порядке.",
+  "query": "замена токенов по справочнику",
+  "errors": [
+    "missing_comma",
+    "unquoted_required",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "translate_tokens",
+    "description": "Подставляет переводы кодов из словаря.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mapping": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "codes",
+        "mapping"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    mapping = arguments['mapping']\n    return [mapping.get(code, code) for code in arguments['codes']]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "codes": [
+          "A",
+          "B",
+          "X"
+        ],
+        "mapping": {
+          "A": "B",
+          "B": "C"
+        }
+      },
+      "expected": [
+        "B",
+        "C",
+        "X"
+      ]
+    },
+    {
+      "arguments": {
+        "codes": [],
+        "mapping": {
+          "a": "b"
+        }
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "codes": [
+          "a",
+          "a"
+        ],
+        "mapping": {
+          "a": ""
+        }
+      },
+      "expected": [
+        "",
+        ""
+      ]
+    },
+    {
+      "arguments": {
+        "codes": [
+          "Я"
+        ],
+        "mapping": {}
+      },
+      "expected": [
+        "Я"
+      ]
+    }
+  ]
+}

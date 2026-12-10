@@ -13,6 +13,7 @@ from deploy.zerogpu.space_chat import stream_events, stream_reply
 from deploy.zerogpu.space_state import SpaceLibrary
 from evomind.agent import Library
 from evomind.catalog import SQUARES, _sequence_parts
+from evomind.math_tools import literal_linked_request
 from evomind.protocol import GenerationTimeExceeded, compact, parse
 from evomind.tool_selection import FULL_CHAIN_TOOL_LIMIT, QUICK_CHAIN_TOOL_LIMIT, ROUTE_TOOL_LIMIT, select_tool_cards
 
@@ -103,6 +104,75 @@ class SpaceTests(unittest.TestCase):
         self.assertEqual(chunks[-1]["presentation"], {
             "lead": "Результат — 25.", "explanation": "Я вычислил выражение по формуле (2+3)**2.",
         })
+
+    def test_explicit_formulas_run_exactly_without_a_model_request(self):
+        def model(*args):
+            self.fail("An explicit formula does not require generation")
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            for question, expected in (
+                ("Вычисли выражение: (2 + 3) × 7 − 6 ÷ 2.", "32"),
+                ("Посчитай: 0,1 + 0,2", "3/10"),
+                ("(5 + 7) * 3", "36"),
+                ("Вычисли 0.1234567890123456789 + 0.8765432109876543211", "1"),
+                ("Сколько будет √(81) + 2^3?", "17"),
+            ):
+                with self.subTest(question=question):
+                    events = list(stream_events(question, model, library))
+                    self.assertTrue(events[-1]["ok"])
+                    self.assertEqual(events[-1]["presentation"]["lead"], f"Результат — {expected}.")
+                    self.assertEqual(events[-2]["title"], "Вычислил значение по формуле")
+            events = list(stream_events("Вычисли выражение: 10 ÷ (5 - 5).", model, library))
+            self.assertFalse(events[-1]["ok"])
+            self.assertEqual(events[-1]["text"], "Деление на ноль невозможно.")
+            self.assertEqual(events[-2]["status"], "error")
+
+    def test_literal_arithmetic_preserves_decimals_when_a_float_would_round(self):
+        def model(*args):
+            self.fail("The high-precision operands must be used as entered")
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            product = list(stream_events("Умножь 0,1234567890123456789 на 10000000000000000000.", model, library))[-1]
+            self.assertEqual(product["numeric_result"], "1234567890123456789")
+            result = list(stream_events("Умножь 0,1 на 99999999999999999999.", model, library))[-1]
+            self.assertEqual(parse(result["result_json"]), "99999999999999999999/10")
+            previous = {"question": "Посчитай 1 + 2.", "answer": "Результат — 3.", "result": "3"}
+            follow_up = list(stream_events("Теперь умножь результат на 0,1234567890123456789.", model, library,
+                                           previous_turn=previous))[-1]
+            self.assertEqual(parse(follow_up["result_json"]), "3703703670370370367/10000000000000000000")
+
+    def test_literal_chains_use_exact_intermediate_values(self):
+        def model(*_):
+            self.fail("Every operation in the chain is explicit")
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            for question, expected in (
+                ("Раздели 1 на 3, затем умножь результат на 3.", "1"),
+                ("Раздели 1 на 3, затем удвой и прибавь 1.", "5/3"),
+                ("Возведи 3 в степень -1, затем утрой.", "1"),
+                ("Умножь 0,1234567890123456789 на 10000000000000000000, затем удвой.", "2469135780246913578"),
+                ("Сложи 1000000000000000000 и 0,01, затем вычти 1000000000000000000.", "1/100"),
+                ("Найди ширины двух интервалов от 1000000000000000 до 1000000000000000,01 и 0–1, "
+                 "затем сложи их.", "101/100"),
+            ):
+                with self.subTest(question=question):
+                    reply = list(stream_events(question, model, library))[-1]
+                    self.assertTrue(reply["ok"], reply["text"])
+                    self.assertEqual(reply["presentation"]["lead"], f"Результат — {expected}.")
+
+            division = "Раздели 1 на 3."
+            reply = list(stream_events(division, model, library))[-1]
+            self.assertEqual(parse(reply["result_json"]), "1/3")
+            previous = {"question": division, "answer": reply["text"], "result": reply["result_json"]}
+            follow_up = list(stream_events("Теперь утрой.", model, library, previous_turn=previous))[-1]
+            self.assertEqual(follow_up["numeric_result"], "1")
+
+            invalid = list(stream_events("Раздели 1 на 3, затем раздели результат на 0.", model, library))[-1]
+            self.assertFalse(invalid["ok"])
+            self.assertIn("Деление на ноль", invalid["text"])
 
     def test_bad_route_updates_the_existing_row_with_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -248,7 +318,8 @@ class SpaceTests(unittest.TestCase):
 
     def test_literal_pair_preserves_signed_arguments_and_reports_division_by_zero(self):
         questions = ["Вычти −2 из 9, затем раздели результат на 2.",
-                     "Вычти −2 из 9, затем раздели результат на 0."]
+                     "Вычти −2 из 9, затем раздели результат на 0.",
+                     "Вычти 9 из 2, затем удвой разность."]
         calls = []
 
         def generate(messages, schema):
@@ -257,11 +328,83 @@ class SpaceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             library = SpaceLibrary(Path(directory) / "tools.sqlite")
-            first, second = [list(stream_events(question, generate, library))[-1] for question in questions]
-        self.assertEqual(len(calls), 2)
+            first, second, difference = [list(stream_events(question, generate, library))[-1] for question in questions]
+        self.assertEqual(len(calls), 3)
         self.assertEqual(first["numeric_result"], "5.5")
         self.assertFalse(second["ok"])
         self.assertIn("Деление на ноль невозможно.", second["text"])
+        self.assertEqual(difference["numeric_result"], "-14")
+        self.assertIsNone(literal_linked_request("удвой сумму", previous_tool="math:subtract"))
+
+    def test_geometry_chains_use_the_perimeter_and_sum_both_interval_widths(self):
+        def model(messages, schema):
+            self.assertEqual(list(schema["properties"]), ["first", "second"])
+            return '{"first":"math:add","second":"math:remainder"}'
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            for question, expected, started in (
+                ("Вычисли периметр прямоугольника со сторонами 7 и 5, затем раздели периметр на 3.", "8",
+                 ["Периметр прямоугольника", "Деление"]),
+                ("Найди периметр прямоугольника со сторонами 0,4 и 0,35, затем найди остаток от деления периметра на 0,1.",
+                 "0", ["Периметр прямоугольника", "Остаток от деления"]),
+                ("Найди ширины двух интервалов от 1 до 6 и от −4 до 8, затем сложи их.", "17",
+                 ["Расстояние между числами", "Расстояние между числами", "Сложение"]),
+            ):
+                with self.subTest(question=question):
+                    events = list(stream_events(question, model, library))
+                    self.assertEqual(events[-1]["numeric_result"], expected)
+                    self.assertEqual([step["tool_name"] for step in events
+                                      if step.get("tool_name") and step["status"] == "running"], started)
+
+    def test_literal_second_action_cannot_replace_the_users_multiplier(self):
+        class Model:
+            def route(self, *_):
+                return compact({"operation": "tool_chain_pair", "actions": [
+                    {"description": "Посчитать слова", "operation": "custom"},
+                    {"description": "Увеличить количество", "operation": "math:add"},
+                ]})
+
+            def plan_with_factor(self, factor):
+                return compact({"status": "planned", "steps": [
+                    {"tool_id": "t_words", "version": 1, "arguments": {"text": "один два три"}},
+                    {"tool_id": "math:multiply", "version": 1, "arguments": {"a": {"$result": 1}, "b": factor}},
+                ]})
+
+            def quick_plan(self, *_):
+                return self.plan_with_factor(2)
+
+            def __call__(self, messages, _schema):
+                data = parse(messages[-1]["content"])
+                if "error" not in data or "число 4 в b" not in data["error"]:
+                    raise AssertionError("Expected a repair anchored to the explicit operand")
+                return self.plan_with_factor(4)
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            Library(library.path).save("words", {
+                "tool_id": "t_words", "version": 1, "name": "Подсчёт слов", "description": "Считает слова в строке.",
+                "input_schema": {"type": "object", "properties": {"text": {"type": "string"}},
+                                 "required": ["text"], "additionalProperties": False},
+                "output_schema": {"type": "integer"}, "source": "def run(arguments):\n    return len(arguments['text'].split())",
+            })
+            question = "Посчитай слова в строке «один два три», затем умножь полученное количество на 4."
+            events = list(stream_events(question, Model(), library))
+        self.assertEqual(events[-1]["numeric_result"], "12")
+        self.assertEqual([step["tool_name"] for step in events if step.get("tool_name") and step["status"] == "running"],
+                         ["Подсчёт слов", "Умножение"])
+
+    def test_literal_sequence_keeps_the_last_operation_joined_by_and(self):
+        def model(_messages, schema):
+            self.assertIn("tools", schema["properties"])
+            return '{"tools":["math:subtract","math:multiply","math:remainder"]}'
+
+        with tempfile.TemporaryDirectory() as directory:
+            library = SpaceLibrary(Path(directory) / "tools.sqlite")
+            events = list(stream_events("Вычисли разность 9 и 4, затем утрой её и прибавь 2.", model, library))
+        self.assertEqual(events[-1]["numeric_result"], "17")
+        self.assertEqual([step["tool_name"] for step in events if step.get("tool_name") and step["status"] == "running"],
+                         ["Вычитание", "Умножение", "Сложение"])
 
     def test_builtin_power_handles_exact_decimals_and_linked_results(self):
         def model(messages, schema):
@@ -550,7 +693,7 @@ class SpaceTests(unittest.TestCase):
             library = SpaceLibrary(Path(directory) / "tools.sqlite")
             Library(library.path).save("text_stats", {
                 "tool_id": "t_stats", "version": 1, "name": "text_stats", "description": "Считает символы.",
-                "input_schema": {"type": "object", "properties": {"text": {"type": "string"}},
+                "input_schema": {"type": "object", "properties": {"text": {"type": "string", "title": "Исходная строка"}},
                                  "required": ["text"], "additionalProperties": False},
                 "output_schema": {"type": "object", "properties": {"characters": {"type": "integer"}},
                                   "required": ["characters"], "additionalProperties": False},

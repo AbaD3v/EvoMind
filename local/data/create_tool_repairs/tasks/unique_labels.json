@@ -1,0 +1,85 @@
+{
+  "family": "unique_labels",
+  "user": "В следующих выгрузках буду присылать список меток, например «чай», «кофе», «чай». Подготовь себе расчёт: убрать повторы с сохранением порядка и регистра.",
+  "query": "убрать повторные метки в порядке первого появления",
+  "errors": [
+    "unquoted_type",
+    "literal_newline",
+    "missing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "unique_labels",
+    "description": "Убирает повторяющиеся метки, сохраняя порядок и регистр.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    seen = set()\n    result = []\n    for label in arguments['labels']:\n        if label not in seen:\n            seen.add(label)\n            result.append(label)\n    return result"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "labels": [
+          "чай",
+          "кофе",
+          "чай"
+        ]
+      },
+      "expected": [
+        "чай",
+        "кофе"
+      ]
+    },
+    {
+      "arguments": {
+        "labels": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "labels": [
+          "A",
+          "a",
+          "A",
+          ""
+        ]
+      },
+      "expected": [
+        "A",
+        "a",
+        ""
+      ]
+    },
+    {
+      "arguments": {
+        "labels": [
+          "x",
+          "x",
+          "x"
+        ]
+      },
+      "expected": [
+        "x"
+      ]
+    }
+  ]
+}

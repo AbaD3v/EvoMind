@@ -1,0 +1,82 @@
+{
+  "family": "postfix_value",
+  "user": "Вычисли выражение в обратной польской записи. Токены — целые числа или операции +, - и *. Для некорректной записи верни null.",
+  "query": "вычисление постфиксного арифметического выражения",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "postfix_value",
+    "description": "Вычисляет выражение со стеком операндов.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tokens"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    stack = []\n    for token in arguments['tokens']:\n        if token in ['+', '-', '*']:\n            if len(stack) < 2:\n                return None\n            b, a = stack.pop(), stack.pop()\n            stack.append(a+b if token == '+' else a-b if token == '-' else a*b)\n        else:\n            try:\n                stack.append(int(token))\n            except ValueError:\n                return None\n    return stack[0] if len(stack) == 1 else None"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "tokens": [
+          "3",
+          "4",
+          "+",
+          "2",
+          "*"
+        ]
+      },
+      "expected": 14
+    },
+    {
+      "arguments": {
+        "tokens": [
+          "2",
+          "5",
+          "-"
+        ]
+      },
+      "expected": -3
+    },
+    {
+      "arguments": {
+        "tokens": [
+          "2",
+          "+"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "tokens": [
+          "x"
+        ]
+      },
+      "expected": null
+    }
+  ]
+}

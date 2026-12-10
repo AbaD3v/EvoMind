@@ -1,0 +1,68 @@
+{
+  "family": "box_count",
+  "user": "Для будущих заказов запомни операцию: по целому числу предметов и положительной вместимости коробки посчитать минимальное число коробок, включая неполную.",
+  "query": "число коробок с округлением вверх",
+  "errors": [
+    "trailing_comma",
+    "truncated_object",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "box_count",
+    "description": "Вычисляет минимальное число коробок заданной вместимости.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "items",
+        "capacity"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    quantity = int(arguments['items'])\n    capacity = int(arguments['capacity'])\n    return (quantity + capacity - 1) // capacity"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "items": 11,
+        "capacity": 5
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "items": 0,
+        "capacity": 7
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "items": 12,
+        "capacity": 4
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "items": 1,
+        "capacity": 99
+      },
+      "expected": 1
+    }
+  ]
+}

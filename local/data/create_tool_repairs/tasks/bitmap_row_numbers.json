@@ -1,0 +1,84 @@
+{
+  "family": "bitmap_row_numbers",
+  "user": "Преобразуй каждую строку из нулей и единиц в десятичное число. Первый символ — старший бит. Пустая строка даёт 0.",
+  "query": "упаковка строк монохромного рисунка в числа",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "bitmap_row_numbers",
+    "description": "Кодирует строки битовой карты в числа.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[01]*(?![\\s\\S])",
+            "maxLength": 32
+          }
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "source": "def run(arguments):\n    numbers = []\n    for row in arguments['rows']:\n        number = 0\n        for bit in row:\n            number = 2 * number + int(bit)\n        numbers.append(number)\n    return numbers"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rows": [
+          "001",
+          "101",
+          ""
+        ]
+      },
+      "expected": [
+        1,
+        5,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "rows": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "rows": [
+          "0000"
+        ]
+      },
+      "expected": [
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "rows": [
+          "11111111",
+          "10"
+        ]
+      },
+      "expected": [
+        255,
+        2
+      ]
+    }
+  ]
+}

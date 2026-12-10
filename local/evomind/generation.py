@@ -128,11 +128,14 @@ class StructuredQwen:
     def review_chain(self, messages, schema):
         return self.without_adapter(messages, schema)
 
+    def plan_ui(self, messages, schema):
+        return self.without_adapter(messages, schema)
+
     def write_widget(self, messages, schema):
         scoped = copy(self)
         scoped.generation = copy(self.generation)
         scoped.generation.max_new_tokens = 2400
-        return scoped(messages, schema)
+        return scoped.without_adapter(messages, schema)
 
     def linked_plan(self, messages, schema):
         return self._decision(messages, schema)

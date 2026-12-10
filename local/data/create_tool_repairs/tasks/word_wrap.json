@@ -1,0 +1,78 @@
+{
+  "family": "word_wrap",
+  "user": "Переноси текст по словам на строки не длиннее width. Между словами оставляй один пробел. Слово длиннее width выведи целиком на отдельной строке.",
+  "query": "жадный перенос слов по ширине",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "word_wrap",
+    "description": "Разбивает фразу на строки заданной ширины.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "text",
+        "width"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    rows = []\n    line = ''\n    for word in arguments['text'].split():\n        if line and len(line) + 1 + len(word) > arguments['width']:\n            rows.append(line)\n            line = ''\n        line = (line + ' ' + word) if line else word\n    if line:\n        rows.append(line)\n    return rows"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "a bb ccc",
+        "width": 4
+      },
+      "expected": [
+        "a bb",
+        "ccc"
+      ]
+    },
+    {
+      "arguments": {
+        "text": "",
+        "width": 8
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "text": "длинный я",
+        "width": 2
+      },
+      "expected": [
+        "длинный",
+        "я"
+      ]
+    },
+    {
+      "arguments": {
+        "text": "a  b\nc",
+        "width": 3
+      },
+      "expected": [
+        "a b",
+        "c"
+      ]
+    }
+  ]
+}

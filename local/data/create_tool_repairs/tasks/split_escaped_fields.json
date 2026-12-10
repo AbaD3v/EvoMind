@@ -1,0 +1,72 @@
+{
+  "family": "split_escaped_fields",
+  "user": "Раздели запись на поля по символу |. Обратная косая черта снимает специальное значение следующего символа. Одиночную косую черту в конце оставь. Пустые поля сохрани.",
+  "query": "разбиение полей с экранированным разделителем",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "split_escaped_fields",
+    "description": "Делит запись с экранированием обратной косой чертой.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    out = []\n    field = ''\n    escaped = False\n    for ch in arguments['line']:\n        if escaped:\n            field += ch\n            escaped = False\n        elif ch == '\\\\':\n            escaped = True\n        elif ch == '|':\n            out.append(field)\n            field = ''\n        else:\n            field += ch\n    out.append(field + ('\\\\' if escaped else ''))\n    return out"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "line": "a\\|b|c"
+      },
+      "expected": [
+        "a|b",
+        "c"
+      ]
+    },
+    {
+      "arguments": {
+        "line": "||"
+      },
+      "expected": [
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "arguments": {
+        "line": "x\\"
+      },
+      "expected": [
+        "x\\"
+      ]
+    },
+    {
+      "arguments": {
+        "line": "a\\\\|b"
+      },
+      "expected": [
+        "a\\",
+        "b"
+      ]
+    }
+  ]
+}

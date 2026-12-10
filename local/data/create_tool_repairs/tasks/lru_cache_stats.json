@@ -1,0 +1,109 @@
+{
+  "family": "lru_cache_stats",
+  "user": "Смоделируй LRU-кеш для последовательности ключей. Каждое обращение освежает запись, при переполнении вытесняется самая давно использованная. Верни число попаданий и промахов. При ёмкости ноль всё считается промахами.",
+  "query": "попадания и промахи LRU-кеша",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "lru_cache_stats",
+    "description": "Симулирует кеш с вытеснением по давности.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "keys",
+        "capacity"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "hits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "misses": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "hits",
+        "misses"
+      ],
+      "additionalProperties": false
+    },
+    "source": "def run(arguments):\n    cache = []\n    hits = 0\n    for key in arguments['keys']:\n        if key in cache:\n            hits += 1\n            cache.remove(key)\n        cache.append(key)\n        if len(cache) > arguments['capacity']:\n            cache.pop(0)\n    return {'hits': hits, 'misses': len(arguments['keys']) - hits}"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "keys": [
+          "a",
+          "b",
+          "a",
+          "c",
+          "b"
+        ],
+        "capacity": 2
+      },
+      "expected": {
+        "hits": 1,
+        "misses": 4
+      }
+    },
+    {
+      "arguments": {
+        "keys": [
+          "a",
+          "a"
+        ],
+        "capacity": 0
+      },
+      "expected": {
+        "hits": 0,
+        "misses": 2
+      }
+    },
+    {
+      "arguments": {
+        "keys": [],
+        "capacity": 1
+      },
+      "expected": {
+        "hits": 0,
+        "misses": 0
+      }
+    },
+    {
+      "arguments": {
+        "keys": [
+          "x",
+          "x",
+          "x"
+        ],
+        "capacity": 1
+      },
+      "expected": {
+        "hits": 2,
+        "misses": 1
+      }
+    }
+  ]
+}

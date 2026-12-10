@@ -1,3 +1,5 @@
+const STOPPING_RETRY_LIMIT = 9;
+
 class LocalChatError extends Error {
   constructor(message, status) {
     super(message);
@@ -5,21 +7,44 @@ class LocalChatError extends Error {
   }
 }
 
-export async function* streamLocalEvents(message, requestId, previousTurn, workspace) {
-  const response = await fetch("/api/chat", {
+export async function* streamLocalEvents(message, requestId, previousTurn, workspace, { resume = false, onReconnect } = {}) {
+  const initial = resume ? resumeLocalEvents(requestId) : startLocalEvents(message, requestId, previousTurn, workspace);
+  try {
+    yield* initial;
+  } catch (error) {
+    if (!onReconnect || (error.status >= 400 && error.status < 500)) throw error;
+    onReconnect();
+    yield* resumeLocalEvents(requestId);
+  }
+}
+
+async function* startLocalEvents(message, requestId, previousTurn, workspace) {
+  const options = {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, request_id: requestId, previous_turn: previousTurn, workspace }),
-  });
-  if (response.status === 409) {
-    const payload = await response.json().catch(() => null);
-    throw new LocalChatError(payload?.error || "EvoMind уже обрабатывает запрос.", 409);
+  };
+  for (let retry = 0; ; retry++) {
+    const response = await fetch("/api/chat", options);
+    if (response.status === 409) {
+      const payload = await response.json().catch(() => null);
+      if (payload?.code === "model_stopping" && retry < STOPPING_RETRY_LIMIT) {
+        if (retry === 0) yield { type: "status", stage: "stopping_previous" };
+        await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** retry, 4000)));
+        continue;
+      }
+      throw new LocalChatError(payload?.error || "EvoMind уже обрабатывает запрос.", 409);
+    }
+    if (response.status === 400) {
+      const payload = await response.json().catch(() => null);
+      throw new LocalChatError(payload?.error || "Сообщение пустое или слишком длинное.", 400);
+    }
+    yield* readLocalResponse(response);
+    return;
   }
-  if (response.status === 400) throw new LocalChatError("Сообщение пустое или слишком длинное.", 400);
-  yield* readLocalResponse(response);
 }
 
-export async function* resumeLocalEvents(requestId) {
+async function* resumeLocalEvents(requestId) {
   const query = new URLSearchParams({ request_id: requestId });
   const response = await fetch(`/api/chat/resume?${query}`);
   if (response.status === 404) throw new LocalChatError("Запрос больше недоступен. Его можно повторить.", 404);
@@ -54,9 +79,14 @@ async function* readLocalResponse(response) {
     const lines = (remainder + chunk).split("\n");
     remainder = lines.pop();
     for (const line of lines) {
-      if (line) yield { type: "data", data: [JSON.parse(line)] };
+      if (!line) continue;
+      const update = JSON.parse(line);
+      if (typeof update?.type !== "string") continue;
+      yield { type: "data", data: [update] };
+      if (update.type === "answer") return;
     }
   }
+  throw new Error("Поток событий завершился до получения ответа.");
 }
 
 export async function stopLocalRequest(requestId) {
@@ -66,6 +96,16 @@ export async function stopLocalRequest(requestId) {
     body: JSON.stringify({ request_id: requestId }),
   });
   if (!response.ok && response.status !== 404) throw new Error("Не удалось остановить запрос.");
+}
+
+export async function reportUiCheck(requestId, number, failure) {
+  const options = {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request_id: requestId, number, failure }),
+  };
+  const response = await fetch("/api/chat/ui-check", options).catch(() => fetch("/api/chat/ui-check", options));
+  if (!response.ok && response.status !== 409) throw new LocalChatError("Не удалось вернуть результат проверки виджета.", response.status);
 }
 
 export async function listLocalTools(includeBuiltins = false) {
@@ -98,7 +138,7 @@ export async function restoreLibraryBackup(file) {
 export async function readLocalTool(toolId, version) {
   const query = new URLSearchParams({ id: toolId, version });
   const response = await fetch(workspaceUrl(`/api/tool?${query}`));
-  if (response.status === 404) throw new Error("Версия инструмента недоступна. Открой библиотеку заново.");
+  if (response.status === 404) throw new Error("Эта версия инструмента недоступна.");
   if (!response.ok) throw new Error("Не удалось загрузить инструмент.");
   return response.json();
 }

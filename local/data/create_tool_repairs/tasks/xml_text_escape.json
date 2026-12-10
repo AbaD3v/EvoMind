@@ -1,0 +1,63 @@
+{
+  "family": "xml_text_escape",
+  "user": "Подготовь текст для вставки в XML-элемент. В поле text передаю исходную строку. Замени & на &amp;, < на &lt;, > на &gt;. Остальные символы сохрани.",
+  "query": "экранирование текста для XML-элемента",
+  "errors": [
+    "missing_comma",
+    "literal_newline",
+    "missing_colon"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "string"
+    },
+    "source": "def run(text):\n    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "xml_text_escape",
+    "description": "Экранирует амперсанд и угловые скобки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    text = arguments['text']\n    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "a < b & b > c"
+      },
+      "expected": "a &lt; b &amp; b &gt; c"
+    },
+    {
+      "arguments": {
+        "text": ""
+      },
+      "expected": ""
+    },
+    {
+      "arguments": {
+        "text": "<<"
+      },
+      "expected": "&lt;&lt;"
+    },
+    {
+      "arguments": {
+        "text": "&amp; \"цитата\""
+      },
+      "expected": "&amp;amp; \"цитата\""
+    }
+  ]
+}

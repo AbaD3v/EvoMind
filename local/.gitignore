@@ -2,5 +2,5 @@
 __pycache__/
 build/
 models/
+/web/local-ui-buttons.mjs
 *.sqlite*
-web/local-ui-buttons.mjs

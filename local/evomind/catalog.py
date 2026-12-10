@@ -1,6 +1,7 @@
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isfinite
 from typing import Callable
 
@@ -8,11 +9,12 @@ from jsonschema import Draft202012Validator, ValidationError
 from pydantic_monty import Monty
 
 from evomind.agent import TOOL_ERRORS, Contract, Library, answer_direct, list_saved_tools, revise_saved_tool, solve
-from evomind.arithmetic import REQUEST as ARITHMETIC_REQUEST, solve_expression
+from evomind.arithmetic import REQUEST as ARITHMETIC_REQUEST
+from evomind.arithmetic import exact_binary_formula, exact_chain_formula, fraction_formula, literal_formula, solve_expression
 from evomind.card_design import CardDesignError, render_portfolio, revise_card
 from evomind.demo import CONTRACT as PURCHASE, SYSTEM, lots
 from evomind.library_view import VIEW_CONTRACT, VIEW_INSTRUCTIONS, expected_view, format_cards
-from evomind.math_tools import COMPUTE_TOOLS, literal_binary_request, literal_linked_request
+from evomind.math_tools import COMPUTE_TOOLS, literal_binary_request, literal_interval_pair, literal_linked_request
 from evomind.planner import PlanRejected, normalize_tool_schema, plan_tool
 from evomind.protocol import EventLog, compact, parse
 from evomind.references import ROMAN_RESULT_REQUEST, integer_references
@@ -22,7 +24,8 @@ from evomind.tool_details import (
 )
 from evomind.tool_selection import ROUTE_TOOL_LIMIT, select_tool_cards
 from evomind.ui_customization import (
-    APPEARANCE_INSTRUCTIONS, APPEARANCE_SCHEMA, UIEditRejected, plan_ui_edits, preview_widget_target, revise_widget,
+    APPEARANCE_INSTRUCTIONS, APPEARANCE_SCHEMA, HISTORY_TRASH_REQUEST, LIBRARY_BUTTON_REQUEST, UIEditRejected, plan_ui_edits,
+    new_widget_request, preview_widget_target, revise_widget,
 )
 from evomind.web_tools import GITHUB_PROFILE
 
@@ -74,8 +77,11 @@ APPLY_PREVIOUS_RESULT = re.compile(
     re.IGNORECASE,
 )
 SEQUENCE_TOKENS = re.compile(
-    r'«[^»]*»|"(?:[^"\\]|\\.)*"|(?P<connector>[,.;]\s*(?:а\s+)?(?:затем|потом|после\s+этого)\s+)',
+    r'«[^»]*»|"(?:[^"\\]|\\.)*"|(?P<connector>[,.;]\s*(?:а\s+)?(?:затем|потом|после\s+(?:этого|чего))\s+)',
     re.IGNORECASE | re.DOTALL,
+)
+ARITHMETIC_CONJUNCTION = re.compile(
+    r"\s+и\s+(?=(?:удвой|утрой|умножь|раздели|возведи|прибавь|прибавьте|вычти)(?:те)?\b)", re.IGNORECASE,
 )
 REPEAT_COUNT_KIND = r"(?:знаков|символов|букв|повторений(?:\s+строки)?)"
 EXPLICIT_TEXT_OUTPUT = re.compile(
@@ -86,6 +92,10 @@ EXPLICIT_TEXT_OUTPUT = re.compile(
 REPEAT_RESULT_CHARACTERS = re.compile(
     rf"(?:напечатай|выведи|верни)(?:те)?\s+столько\s+{REPEAT_COUNT_KIND}\s+"
     r'(?:«(?P<angle>[^«»\r\n]+)»|"(?P<quoted>[^"\\\r\n]+)")\s*,\s*сколько\s+(?:получилось|вышло)\s*[.!?]?',
+    re.IGNORECASE,
+)
+SUM_INTERVAL_WIDTHS = re.compile(
+    r"(?:сложи(?:те)?\s+(?:их|обе\s+ширины)|найди(?:те)?\s+(?:их\s+сумму|сумму\s+ширин))\s*[.!?]?",
     re.IGNORECASE,
 )
 RESULT_TURN = re.compile(rf"\b(?P<result>результат[ау]?)\s+{TURN_CITATION}", re.IGNORECASE)
@@ -235,12 +245,14 @@ def _tools_matching_name(name, cards):
     return [tool for tool in cards if name in (tool["name"].casefold(), tool["tool_id"].casefold())]
 
 
-def _named_compute_tool(raw_name, cards):
+def _named_compute_tool(raw_name, cards, library_path):
     matches = _tools_matching_name(raw_name, cards)
     version = None
     if not matches and (specified := NAMED_TOOL_VERSION.fullmatch(raw_name.strip())):
         raw_name = specified["name"]
         version = specified["version"].lstrip("0") or "0"
+        if library_path is not None:
+            cards = (*cards, *list_saved_tools(library_path, with_schemas=True, archived=True))
         matches = _tools_matching_name(raw_name, cards)
     candidates = [tool for tool in matches if tool.get("kind") != "web_workflow"]
     if matches and not candidates:
@@ -267,11 +279,11 @@ def _tool_reference_error(message, events):
     return {"operation": "tool_reference_error", "answer": message}
 
 
-def _route_named_arguments(question, saved_tools, events):
+def _route_named_arguments(question, saved_tools, events, library_path):
     match = NAMED_TOOL_ARGUMENTS.fullmatch(question.strip())
     if match is None:
         return None
-    tool, error = _named_compute_tool(match["name"], (*saved_tools, *COMPUTE_CARDS))
+    tool, error = _named_compute_tool(match["name"], (*saved_tools, *COMPUTE_CARDS), library_path)
     if error:
         return _tool_reference_error(error, events)
     if tool is None:
@@ -289,7 +301,9 @@ def _route_named_arguments(question, saved_tools, events):
     return {"operation": "tool_call", "tool_id": tool["tool_id"], "version": tool["version"], "arguments": arguments}
 
 
-def _short_route_choice(generate, instructions, question, schema):
+def _short_route_choice(generate, instructions, question, schema, *, known_choice=None):
+    if known_choice is not None and getattr(generate, "tools_only", False):
+        return known_choice, None
     messages = [
         {"role": "system", "content": instructions + compact(MATH_NAMES)},
         {"role": "user", "content": question},
@@ -312,19 +326,40 @@ def _route_arithmetic_choice(question, expected_tool, arguments, generate, event
     if reference is not None:
         instructions += "Выбирай действие по question. referenced_result — готовый аргумент из предыдущего ответа. "
         question = compact({"question": question, **reference})
-    choice, raw = _short_route_choice(generate, instructions, question, schema)
+    choice, raw = _short_route_choice(generate, instructions, question, schema, known_choice={"tool_id": expected_tool})
     if choice.get("tool_id") != expected_tool:
         return None
-    events.append({"actor": "model", "action": "ROUTE_TASK", "raw": raw, "status": "ok", "operation": "tool_call"})
+    events.append({"actor": "runtime" if raw is None else "model", "action": "ROUTE_TASK",
+                   "raw": raw, "status": "ok", "operation": "tool_call"})
     return {"operation": "tool_call", "tool_id": expected_tool, "version": COMPUTE_TOOLS[expected_tool]["version"],
             "arguments": arguments}
 
 
+def _arithmetic_route(events, literal):
+    events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "arithmetic"})
+    return {"operation": "arithmetic", "literal": literal}
+
+
+def _numeric_tool_arguments(arguments):
+    values = {key: float(value) if isinstance(value, Decimal) else value for key, value in arguments.items()}
+    return values if all(type(value) is not float or isfinite(value) for value in values.values()) else None
+
+
 def _route_literal_arithmetic(question, generate, events):
-    literal = literal_binary_request(question)
+    literal = literal_binary_request(question, decimal_type=Decimal)
     if literal is None:
         return None
     expected, arguments = literal
+    expression = exact_binary_formula(expected, arguments["a"], arguments["b"])
+    if expression is not None:
+        return _arithmetic_route(events, expression)
+    arguments = _numeric_tool_arguments(arguments)
+    if arguments is None:
+        return None
+    if expected == "math:rectangle_perimeter":
+        events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "tool_call"})
+        return {"operation": "tool_call", "tool_id": expected, "version": COMPUTE_TOOLS[expected]["version"],
+                "arguments": arguments}
     return _route_arithmetic_choice(question, expected, arguments, generate, events)
 
 
@@ -361,7 +396,7 @@ def _route_previous_calculation(question, previous_turn, generate, events):
         if number is None or previous_turn.get("turn") is None:
             return None
         action = question[:citation.start()] + citation["result"] + question[citation.end():]
-    literal = literal_linked_request(action)
+    literal = literal_linked_request(action, decimal_type=Decimal)
     if literal is None:
         return None
     previous = _context_turn(previous_turn, number)
@@ -374,18 +409,32 @@ def _route_previous_calculation(question, previous_turn, generate, events):
         value = parse(raw_value)
     except (ValueError, RecursionError):
         return None
+    expected, operands = literal
+    right = operands["b"]
+    if isinstance(value, str):
+        expression = fraction_formula(value, expected, right)
+        if expression is None:
+            return None
+        return _arithmetic_route(events, expression)
     if type(value) not in (int, float) or (type(value) is float and not isfinite(value)):
         return None
-    expected, operands = literal
+    left = Decimal(str(value)) if isinstance(value, float) else value
+    expression = exact_binary_formula(expected, left, right)
+    if expression is not None:
+        return _arithmetic_route(events, expression)
+    if isinstance(right, Decimal):
+        right = float(right)
+        if not isfinite(right):
+            return None
     reference = {"referenced_result": value, "turn": previous.get("turn")}
-    return _route_arithmetic_choice(question, expected, {**operands, "a": value}, generate, events, reference=reference)
+    return _route_arithmetic_choice(question, expected, {"a": value, "b": right}, generate, events, reference=reference)
 
 
-def _route_previous_tool_call(question, previous_turn, saved_tools, events):
+def _route_previous_tool_call(question, previous_turn, saved_tools, events, library_path):
     match = APPLY_PREVIOUS_RESULT.fullmatch(question.strip())
     if match is None or not isinstance(previous_turn, dict):
         return None
-    tool, error = _named_compute_tool(match["name"], (*saved_tools, *COMPUTE_CARDS))
+    tool, error = _named_compute_tool(match["name"], (*saved_tools, *COMPUTE_CARDS), library_path)
     if error:
         return _tool_reference_error(error, events)
     if tool is None:
@@ -446,17 +495,46 @@ def _sequence_parts(question):
     return parts
 
 
+def _steps_for_literal_operations(operations):
+    steps = []
+    for tool_id, arguments in operations:
+        arguments = _numeric_tool_arguments(arguments)
+        if arguments is None:
+            return None
+        steps.append({"tool_id": tool_id, "version": COMPUTE_TOOLS[tool_id]["version"], "arguments": arguments})
+    return steps
+
+
 def _route_explicit_pair(parts, generate, events):
     if len(parts) != 2:
         return None
     first, second = parts
     if not second:
         return None
-    literal = literal_binary_request(first)
+    if SUM_INTERVAL_WIDTHS.fullmatch(second) and (intervals := literal_interval_pair(first, decimal_type=Decimal)) is not None:
+        operations = [("math:distance", args) for args in intervals]
+        operations.append(("math:add", {"a": {"$result": 1}, "b": {"$result": 2}}))
+        if (expression := exact_chain_formula(operations)) is not None:
+            return _arithmetic_route(events, expression)
+        steps = _steps_for_literal_operations(operations)
+        if steps is None:
+            return None
+        events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "tool_chain",
+                       "actions": parts, "arithmetic": [MATH_NAMES[step["tool_id"]] for step in steps]})
+        return {"operation": "tool_chain", "literal_steps": steps}
+    literal = literal_binary_request(first, decimal_type=Decimal)
     if literal is None:
         return None
     expected, first_arguments = literal
-    linked = literal_linked_request(second)
+    linked = literal_linked_request(second, previous_tool=expected, decimal_type=Decimal)
+    if linked and (expression := exact_chain_formula((literal, linked))) is not None:
+        return _arithmetic_route(events, expression)
+    first_arguments = _numeric_tool_arguments(first_arguments)
+    if first_arguments is None:
+        return None
+    linked_arguments = _numeric_tool_arguments(linked[1]) if linked else None
+    if linked is not None and linked_arguments is None:
+        return None
 
     operations = [*MATH_NAMES, "other"]
     custom_results = {f"custom:{kind}": kind for kind in sorted(PLAN_RESULT_TYPES)}
@@ -475,10 +553,11 @@ def _route_explicit_pair(parts, generate, events):
     schema = {"type": "object", "properties": {"first": {"enum": operations},
                                                "second": {"enum": second_choices}},
               "required": ["first", "second"], "additionalProperties": False}
-    choice, raw = _short_route_choice(generate, instructions, compact({"first": first, "second": second}), schema)
+    explicit = {"first": expected, "second": linked[0]} if linked else None
+    choice, raw = _short_route_choice(generate, instructions, compact({"first": first, "second": second}), schema,
+                                      known_choice=explicit)
     corrected = False
     if linked:
-        explicit = {"first": expected, "second": linked[0]}
         corrected = choice != explicit
         choice = explicit
     elif choice.get("first") != expected or choice.get("second") == "other":
@@ -491,7 +570,7 @@ def _route_explicit_pair(parts, generate, events):
     repetition = REPEAT_RESULT_CHARACTERS.fullmatch(second) if output_type == "string" else None
     if linked:
         first_action["arguments"] = first_arguments
-        second_action.update(confirmed_builtin=True, arguments=linked[1])
+        second_action.update(confirmed_builtin=True, arguments=linked_arguments)
     elif repetition:
         first_action["arguments"] = first_arguments
         second_action["repeat_character"] = repetition["angle"] or repetition["quoted"]
@@ -499,7 +578,8 @@ def _route_explicit_pair(parts, generate, events):
         first_action["arguments"] = first_arguments
         second_action["roman_numeral"] = True
     actions = [first_action, second_action]
-    events.append({"actor": "runtime" if corrected else "model", "action": "ROUTE_TASK", "raw": raw, "status": "ok",
+    events.append({"actor": "runtime" if corrected or raw is None else "model", "action": "ROUTE_TASK",
+                   "raw": raw, "status": "ok",
                    "operation": "tool_chain_pair", "corrected_literal_route": corrected,
                    "actions": [action["description"] for action in actions],
                    "arithmetic": [f"Шаг {index}. {MATH_NAMES[action['operation']]}" for index, action in enumerate(actions, 1)
@@ -508,14 +588,24 @@ def _route_explicit_pair(parts, generate, events):
 
 
 def _route_literal_sequence(parts, generate, events, *, can_create=False):
+    parts = [*parts[:1], *(piece for part in parts[1:] for piece in ARITHMETIC_CONJUNCTION.split(part))]
     if not 3 <= len(parts) <= MAX_STEPS:
         return None
     repetition = REPEAT_RESULT_CHARACTERS.fullmatch(parts[-1]) if can_create else None
     following = parts[1:-1] if repetition else parts[1:]
-    operations = [literal_binary_request(parts[0])]
-    operations.extend(literal_linked_request(part, previous_step=index)
-                      for index, part in enumerate(following, 1))
-    if any(operation is None for operation in operations):
+    first = literal_binary_request(parts[0], decimal_type=Decimal)
+    if first is None:
+        return None
+    operations = [first]
+    for index, part in enumerate(following, 1):
+        next_operation = literal_linked_request(part, previous_step=index, previous_tool=operations[-1][0], decimal_type=Decimal)
+        if next_operation is None:
+            return None
+        operations.append(next_operation)
+    if not repetition and (expression := exact_chain_formula(operations)) is not None:
+        return _arithmetic_route(events, expression)
+    steps = _steps_for_literal_operations(operations)
+    if steps is None:
         return None
     choices = [*MATH_NAMES, "other"]
     if repetition:
@@ -528,14 +618,16 @@ def _route_literal_sequence(parts, generate, events, *, can_create=False):
                     "Используй other для действий вне списка. ")
     if repetition:
         instructions += "Для вывода указанного числа повторений символа выбери custom:string. "
-    choice, raw = _short_route_choice(generate, instructions, compact(parts), schema)
     selected = [tool_id for tool_id, _ in operations]
     expected = [*selected, "custom:string"] if repetition else selected
-    if choice.get("tools") != expected:
+    choice, raw = _short_route_choice(generate, instructions, compact(parts), schema,
+                                      known_choice=None if repetition else {"tools": expected})
+    corrected = choice.get("tools") != expected
+    if corrected and repetition:
         return None
-    steps = [{"tool_id": tool_id, "version": COMPUTE_TOOLS[tool_id]["version"], "arguments": arguments}
-             for tool_id, arguments in operations]
-    events.append({"actor": "model", "action": "ROUTE_TASK", "raw": raw, "status": "ok", "operation": "tool_chain",
+    events.append({"actor": "runtime" if corrected or raw is None else "model", "action": "ROUTE_TASK",
+                   "raw": raw, "status": "ok",
+                   "operation": "tool_chain", "corrected_literal_route": corrected,
                    "actions": parts, "arithmetic": [f"Шаг {index}. {MATH_NAMES[tool_id]}"
                                                     for index, tool_id in enumerate(selected, 1)]})
     selection = {"operation": "tool_chain", "literal_steps": steps}
@@ -547,7 +639,14 @@ def _route_literal_sequence(parts, generate, events, *, can_create=False):
 
 
 def route(question, generate, operations, events, *, saved_tools=(), can_create=False, web=None, interactive=False,
-          previous_turn=None, workspace=None):
+          previous_turn=None, workspace=None, library_path=None, use_shortcuts=True):
+    if interactive and workspace and workspace.get("ui_auto") and "ui_buttons" in workspace:
+        events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "edit_ui"})
+        return {"operation": "edit_ui"}
+    if (interactive and use_shortcuts and workspace and "ui_buttons" in workspace
+            and (HISTORY_TRASH_REQUEST.fullmatch(question) or new_widget_request(question) is not None)):
+        events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "edit_ui"})
+        return {"operation": "edit_ui"}
     if workspace and workspace.get("widget_preview") and not workspace.get("revise_preview"):
         target = preview_widget_target(generate, question, workspace["widget_preview"]["changes"])
         if target != "other":
@@ -558,13 +657,19 @@ def route(question, generate, operations, events, *, saved_tools=(), can_create=
     ):
         events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "revise_preview"})
         return {"operation": "revise_preview"}
+    if (interactive and use_shortcuts and workspace and "ui_buttons" in workspace
+            and LIBRARY_BUTTON_REQUEST.fullmatch(question)):
+        events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "edit_ui"})
+        return {"operation": "edit_ui"}
     create_requested = CREATE_REQUEST.search(question) is not None
-    if (ARITHMETIC_REQUEST.search(question) and not TOOL_REFERENCE.search(question)
-            and not create_requested):
-        events.append({"actor": "runtime", "action": "ROUTE_TASK", "status": "ok", "operation": "arithmetic"})
-        return {"operation": "arithmetic"}
-    if interactive:
-        selection = _route_named_arguments(question, saved_tools, events)
+    if use_shortcuts:
+        literal = literal_formula(question)
+        if literal is not None or (ARITHMETIC_REQUEST.search(question) and not TOOL_REFERENCE.search(question)
+                                   and not create_requested):
+            return _arithmetic_route(events, literal)
+    parts = ()
+    if interactive and use_shortcuts:
+        selection = _route_named_arguments(question, saved_tools, events, library_path)
         if selection is not None:
             return selection
         selection = _route_literal_arithmetic(question, generate, events)
@@ -573,15 +678,15 @@ def route(question, generate, operations, events, *, saved_tools=(), can_create=
         selection = _route_previous_calculation(question, previous_turn, generate, events)
         if selection is not None:
             return selection
-        selection = _route_previous_tool_call(question, previous_turn, saved_tools, events)
+        selection = _route_previous_tool_call(question, previous_turn, saved_tools, events, library_path)
         if selection is not None:
             return selection
         if not create_requested and not TOOL_REFERENCE.search(question):
             parts = _sequence_parts(question)
-            selection = _route_explicit_pair(parts, generate, events)
+            selection = _route_literal_sequence(parts, generate, events, can_create=can_create)
             if selection is not None:
                 return selection
-            selection = _route_literal_sequence(parts, generate, events, can_create=can_create)
+            selection = _route_explicit_pair(parts, generate, events)
             if selection is not None:
                 return selection
     choices = [_route_schema(key, op.contract.input_schema) for key, op in operations.items()]
@@ -727,6 +832,7 @@ def route(question, generate, operations, events, *, saved_tools=(), can_create=
         choices.append(_route_schema("edit_ui"))
         descriptions["edit_ui"] = {"задача": "Менять интерфейс EvoMind, создавать интерактивные виджеты с HTML, CSS и логикой."}
         instructions += (" При просьбе изменить кнопки или расположение блоков самого EvoMind выбирай edit_ui. "
+                         "Запрос подтверждения при нажатии существующей кнопки удаления чата — edit_ui. "
                          "Перенос сайдбара в другую сторону или поля ввода наверх — правка раскладки edit_ui. "
                          "Новый интерактивный блок в самом чате или сайдбаре, в том числе с предпросмотром, — edit_ui. "
                          "Для ширины, цвета и размера текста выбирай edit_interface, для внешней веб-карточки — правку карточки.")
@@ -750,9 +856,14 @@ def route(question, generate, operations, events, *, saved_tools=(), can_create=
         Draft202012Validator(schema).validate(selected)
         event.update(status="ok", operation=selected["operation"])
         if selected["operation"] == "tool_chain_pair":
-            event["actions"] = [action["description"] for action in selected["actions"]]
+            actions = selected["actions"]
+            if len(parts) == 2 and (linked := literal_linked_request(parts[1])):
+                tool_id, arguments = linked
+                event["corrected_literal_route"] = actions[1]["operation"] != tool_id
+                actions[1].update(operation=tool_id, description=parts[1], confirmed_builtin=True, arguments=arguments)
+            event["actions"] = [action["description"] for action in actions]
             event["arithmetic"] = [f"Шаг {index}. {COMPUTE_TOOLS[action['operation']]['name']}"
-                                   for index, action in enumerate(selected["actions"], 1)
+                                   for index, action in enumerate(actions, 1)
                                    if action["operation"] in COMPUTE_TOOLS]
     finally:
         events.append(event)
@@ -767,7 +878,7 @@ def _show_library(item, library_path):
 
 
 def run_catalog(generate, directory, library_path, questions=None, metadata=None, operations=None, verify=None, *,
-                on_event=None, quiet=False, web=None, previous_turn=None, workspace=None):
+                on_event=None, quiet=False, web=None, previous_turn=None, workspace=None, validate_ui_changes=None):
     def output(message):
         if not quiet:
             print(message, flush=True)
@@ -799,14 +910,15 @@ def run_catalog(generate, directory, library_path, questions=None, metadata=None
                     cards = [card for card in cards if card.get("kind") != "web_workflow"]
                 selection = route(question, generate, operations, item["events"], saved_tools=cards,
                                   can_create=benchmark is None and verify is not None, web=web,
-                                  interactive=benchmark is None, previous_turn=previous_turn, workspace=workspace)
+                                  interactive=benchmark is None, previous_turn=previous_turn, workspace=workspace,
+                                  library_path=library_path)
                 preferred = ()
                 if selection["operation"] == "find_tool_candidates":
                     focused = select_tool_cards(cards, selection["query"], ROUTE_TOOL_LIMIT, context=question)
                     preferred = [(tool["tool_id"], tool["version"]) for tool in focused]
                     selection = route(question, generate, operations, item["events"], saved_tools=focused,
                                       can_create=verify is not None, web=web, interactive=True,
-                                      previous_turn=previous_turn, workspace=workspace)
+                                      previous_turn=previous_turn, workspace=workspace, library_path=library_path)
                 model_question = _with_previous_turn(question, previous_turn)
                 name = selection["operation"]
                 pair_actions = selection["actions"] if name == "tool_chain_pair" else ()
@@ -830,7 +942,9 @@ def run_catalog(generate, directory, library_path, questions=None, metadata=None
                             changes = revise_widget(generate, question, draft["changes"], index, mode)
                             answer = f"Доработал блок «{changes[index]['block']['title']}» в предпросмотре."
                         else:
-                            changes = plan_ui_edits(generate, question, workspace["ui_buttons"], workspace.get("ui_layout"))
+                            changes = plan_ui_edits(generate, question, workspace["ui_buttons"], workspace.get("ui_layout"),
+                                                    validate=validate_ui_changes, improve=workspace.get("ui_auto", False),
+                                                    appearance=workspace.get("appearance"))
                             answer = "Подготовил правку кода интерфейса."
                     except UIEditRejected as error:
                         item["events"].append({**event, "status": "failed"})
@@ -861,7 +975,8 @@ def run_catalog(generate, directory, library_path, questions=None, metadata=None
                     output(item["answer"])
                     continue
                 if name == "arithmetic":
-                    item.update(solve_expression(question, generate, verify, item["events"], previous_turn=previous_turn))
+                    item.update(solve_expression(question, generate, verify, item["events"], previous_turn=previous_turn,
+                                                 literal=selection.get("literal")))
                     output(item["answer"])
                     continue
                 if name == "missing_previous_result":

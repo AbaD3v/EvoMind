@@ -1,0 +1,58 @@
+{
+  "family": "longest_distinct_substring",
+  "user": "Для строки верни длину самой длинной непрерывной подстроки без повторов символов. Регистр значим.",
+  "query": "длина подстроки без повторов",
+  "errors": [
+    "unquoted_type",
+    "literal_newline",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "longest_distinct_substring",
+    "description": "Вычисляет максимальную длину подстроки с различными символами.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    last = {}\n    left = 0\n    best = 0\n    for index, ch in enumerate(arguments['text']):\n        left = max(left, last.get(ch, -1) + 1)\n        best = max(best, index - left + 1)\n        last[ch] = index\n    return best"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "abba"
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "text": ""
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "text": "Aaб"
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "text": "pwwkew"
+      },
+      "expected": 3
+    }
+  ]
+}

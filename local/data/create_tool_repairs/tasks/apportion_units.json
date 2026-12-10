@@ -1,0 +1,101 @@
+{
+  "family": "apportion_units",
+  "user": "Распредели целые units между участниками пропорционально положительным весам. Сначала возьми целые части, остаток раздай по наибольшим дробным остаткам. При равенстве раньше получает участник с меньшим индексом.",
+  "query": "пропорциональное распределение методом наибольших остатков",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "apportion_units",
+    "description": "Делит целые единицы пропорционально весам.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "weights": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "units",
+        "weights"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "source": "def run(arguments):\n    units = int(arguments['units'])\n    weights = [int(w) for w in arguments['weights']]\n    total = sum(weights)\n    base = [units * w // total for w in weights]\n    order = sorted(range(len(weights)), key=lambda n: (-(units * weights[n] % total), n))\n    for n in order[:units - sum(base)]:\n        base[n] += 1\n    return base"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "units": 10,
+        "weights": [
+          1,
+          1,
+          1
+        ]
+      },
+      "expected": [
+        4,
+        3,
+        3
+      ]
+    },
+    {
+      "arguments": {
+        "units": 3,
+        "weights": [
+          1,
+          3
+        ]
+      },
+      "expected": [
+        1,
+        2
+      ]
+    },
+    {
+      "arguments": {
+        "units": 0,
+        "weights": [
+          5
+        ]
+      },
+      "expected": [
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "units": 11,
+        "weights": [
+          1,
+          2,
+          3
+        ]
+      },
+      "expected": [
+        2,
+        4,
+        5
+      ]
+    }
+  ]
+}

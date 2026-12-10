@@ -1,0 +1,83 @@
+{
+  "family": "triangle_kind",
+  "user": "По трём целым длинам сторон верни «острый», «прямой» или «тупой» по наибольшему углу. Для вырожденного треугольника и неположительных длин верни null. Порядок сторон произвольный.",
+  "query": "вид треугольника по трём сторонам",
+  "errors": [
+    "missing_comma",
+    "missing_schema_comma",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "triangle_kind",
+    "description": "Определяет вид треугольника по наибольшему углу.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "sides"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "enum": [
+        "острый",
+        "прямой",
+        "тупой",
+        null
+      ]
+    },
+    "source": "def run(arguments):\n    a, b, c = sorted(map(int, arguments['sides']))\n    if a <= 0 or a + b <= c:\n        return None\n    diff = a*a + b*b - c*c\n    if diff == 0:\n        return 'прямой'\n    return 'острый' if diff > 0 else 'тупой'"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "sides": [
+          5,
+          3,
+          4
+        ]
+      },
+      "expected": "прямой"
+    },
+    {
+      "arguments": {
+        "sides": [
+          4,
+          4,
+          4
+        ]
+      },
+      "expected": "острый"
+    },
+    {
+      "arguments": {
+        "sides": [
+          6,
+          3,
+          4
+        ]
+      },
+      "expected": "тупой"
+    },
+    {
+      "arguments": {
+        "sides": [
+          5,
+          2,
+          3
+        ]
+      },
+      "expected": null
+    }
+  ]
+}

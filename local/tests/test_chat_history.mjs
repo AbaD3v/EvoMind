@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createChatDrafts } from "../web/chat-drafts.mjs";
 import {
   exportChatBackup, importChatHistory, isChatHistoryKey, loadChatHistory, previewChatAnswer, previousLocalTurn,
-  recentEditablePreview, searchChatHistory, storeChatTitle, storeChatTurn, storeChatView,
+  recentEditablePreview, searchChatHistory, storeChatArchived, storeChatTitle, storeChatTrashed, storeChatTurn, storeChatView,
 } from "../web/chat-history.mjs";
 
 test("a revision can target an older card while follow-ups use the recent card", () => {
@@ -45,6 +45,21 @@ test("saves chats from stale tabs and keeps legacy history byte-for-byte", () =>
   assert.equal(storage.getItem("evomind.chats.v1"), oldHistory);
 });
 
+test("recovers readable parts of a legacy turn without changing its stored data", () => {
+  const storage = new MemoryStorage();
+  const turn = { id: "old", question: "Проверь расчёт", steps: [null,
+    { id: 1, status: "success", title: "Готово", details: [null, { label: "Результат", text: "4" }] },
+  ], answer: "A damaged answer" };
+  const oldHistory = JSON.stringify([{ id: "legacy", title: "Старый чат", turns: [turn] }]);
+  storage.setItem("evomind.chats.v1", oldHistory);
+  const [restored] = loadChatHistory(storage)[0].turns;
+  assert.equal(restored.question, turn.question);
+  assert.deepEqual(restored.steps, [{ type: "step", id: 1, title: "Готово", status: "success",
+    details: [{ label: "Результат", text: "4" }] }]);
+  assert.deepEqual(restored.answer, { text: "Не удалось прочитать сохранённый ответ.", ok: false });
+  assert.equal(storage.getItem("evomind.chats.v1"), oldHistory);
+});
+
 test("a late answer in one tab preserves a rename, another reply and open steps", () => {
   const storage = new MemoryStorage();
   const first = { id: "one", question: "Первый запрос", sentAt: 1, steps: [], answer: null };
@@ -65,6 +80,63 @@ test("a late answer in one tab preserves a rename, another reply and open steps"
   ]);
 });
 
+test("archives a legacy chat independently of its replies and keeps that state in backups", async () => {
+  const storage = new MemoryStorage();
+  const original = { id: "legacy", title: "Старый расчёт", turns: [
+    { id: "first", question: "Дважды два", steps: [], answer: { text: "4", ok: true } },
+  ] };
+  const legacy = JSON.stringify([original]);
+  storage.setItem("evomind.chats.v1", legacy);
+  storeChatArchived(storage, original.id, true);
+  assert.ok(isChatHistoryKey(storage.key(1)));
+
+  const reply = { id: "second", question: "Теперь утрой", sentAt: 2, steps: [], answer: { text: "12", ok: true } };
+  storeChatTurn(storage, original.id, reply);
+  const expected = { ...original, turns: [original.turns[0], reply] };
+  assert.deepEqual(loadChatHistory(storage), [{ ...expected, archived: true }]);
+  assert.equal(storage.getItem("evomind.chats.v1"), legacy);
+
+  const backup = exportChatBackup(loadChatHistory(storage));
+  const destination = new MemoryStorage();
+  const { ids: [id], added } = await importChatHistory(destination, backup);
+  assert.equal(added, 1);
+  assert.deepEqual(loadChatHistory(destination), [{ ...expected, id, originalId: original.id, archived: true }]);
+  storeChatArchived(destination, id, false);
+  assert.equal((await importChatHistory(destination, backup)).present, 1);
+  assert.deepEqual(loadChatHistory(destination), [{ ...expected, id, originalId: original.id }]);
+
+  const roundTrip = exportChatBackup(loadChatHistory(destination));
+  assert.deepEqual(await importChatHistory(storage, roundTrip), { ids: [original.id], added: 0, present: 1, backup: true });
+  assert.deepEqual(loadChatHistory(storage), [{ ...expected, archived: true }]);
+  storeChatArchived(storage, original.id, false);
+  assert.deepEqual(loadChatHistory(storage), [expected]);
+});
+
+test("restores a trashed chat to its original folder and keeps replies received in the meantime", async () => {
+  const source = new MemoryStorage();
+  const chatId = "archived-chat";
+  const turn = { id: "answer", question: "Сколько будет дважды два?", steps: [], answer: { text: "4", ok: true } };
+  storeChatTurn(source, chatId, { ...turn, answer: null });
+  storeChatArchived(source, chatId, true);
+  storeChatTrashed(source, chatId, true);
+  assert.ok(isChatHistoryKey(source.key(2)));
+  storeChatTurn(source, chatId, turn);
+  const [trashed] = loadChatHistory(source);
+  assert.equal(trashed.trashed, true);
+  assert.equal(trashed.archived, true);
+  assert.deepEqual(trashed.turns, [turn]);
+
+  const destination = new MemoryStorage();
+  const backup = exportChatBackup([trashed]);
+  const { ids: [id] } = await importChatHistory(destination, backup);
+  assert.equal(loadChatHistory(destination)[0].trashed, true);
+  storeChatTrashed(destination, id, false);
+  const { trashed: _, ...restored } = trashed;
+  assert.deepEqual(loadChatHistory(destination), [{ ...restored, id, originalId: chatId }]);
+  assert.equal((await importChatHistory(destination, backup)).present, 1);
+  assert.deepEqual(loadChatHistory(destination), [{ ...restored, id, originalId: chatId }]);
+});
+
 test("summarizes the latest answer, cancellation, or pending request", () => {
   const first = { answer: { text: "Результат — 21.\nОбъяснение." } };
   const last = { answer: { presentation: { lead: "Результат — 8." }, text: "Полный ответ." } };
@@ -77,14 +149,15 @@ test("summarizes the latest answer, cancellation, or pending request", () => {
 
 test("finds older questions and visible answers in a chat and shows the matching turn", () => {
   const chat = { id: "one", title: "Математика", turns: [
-    { id: "older", question: "Что получится при делении?", answer: { ok: true, presentation: {
+    { id: "older", question: "Как пересчитать отчёт по делению?", answer: { ok: true, presentation: {
       lead: "Результат — 0.", tool_note: "Я использовал инструмент «Остаток от деления»." } } },
     { id: "middle", question: "Покажи реализацию", answer: { ok: true,
       text: "Функция готова.\n\n````python\ninternal_identifier = 1\n````" } },
     { id: "latest", question: "Ответь готово", answer: { ok: true, text: "Готово" } },
   ] };
   assert.deepEqual(searchChatHistory([chat], "МАТЕМАТИКА"), [{ chat, preview: "Готово" }]);
-  assert.equal(searchChatHistory([chat], "что получится")[0].turnId, "older");
+  assert.equal(searchChatHistory([chat], "пересчитать отчет")[0].turnId, "older");
+  assert.match(searchChatHistory([chat], "отчет")[0].preview, /отчёт/u);
   const [result] = searchChatHistory([chat], "ИСПОЛЬЗОВАЛ   ИНСТРУМЕНТ");
   assert.equal(result.turnId, "older");
   assert.match(result.preview, /Остаток от деления/u);
@@ -212,7 +285,8 @@ test("restores an exported chat atomically and preserves local edits across repe
   assert.equal(restored.added, 1);
   assert.deepEqual([...storage.records].slice(0, 2), originalRecords);
   assert.ok(isChatHistoryKey(storage.key(2)));
-  assert.deepEqual(loadChatHistory(storage).find((chat) => chat.id === restoredId), { ...source, id: restoredId });
+  assert.deepEqual(loadChatHistory(storage).find((chat) => chat.id === restoredId),
+    { ...source, id: restoredId, originalId: source.id });
 
   storeChatView(storage, restoredId, first.id, false);
   storeChatTitle(storage, restoredId, "Моя копия");

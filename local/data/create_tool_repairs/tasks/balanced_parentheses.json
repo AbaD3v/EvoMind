@@ -1,0 +1,57 @@
+{
+  "family": "balanced_parentheses",
+  "user": "Подготовь проверку круглых скобок в строках формул. Игнорируй остальные символы. Пустая строка считается корректной. Хочу использовать это и для следующих формул.",
+  "query": "проверка баланса круглых скобок",
+  "errors": [
+    "unquoted_required",
+    "literal_newline",
+    "missing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "balanced_parentheses",
+    "description": "Проверяет правильность вложения круглых скобок.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "boolean"
+    },
+    "source": "def run(arguments):\n    depth = 0\n    for ch in arguments['text']:\n        if ch == '(':\n            depth += 1\n        elif ch == ')':\n            depth -= 1\n            if depth < 0:\n                return False\n    return depth == 0"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "(a+(b))"
+      },
+      "expected": true
+    },
+    {
+      "arguments": {
+        "text": ""
+      },
+      "expected": true
+    },
+    {
+      "arguments": {
+        "text": ")("
+      },
+      "expected": false
+    },
+    {
+      "arguments": {
+        "text": "((x)"
+      },
+      "expected": false
+    }
+  ]
+}

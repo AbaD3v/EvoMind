@@ -1,0 +1,96 @@
+{
+  "family": "connected_patch_size",
+  "user": "Посчитай размер области стартового символа по четырём соседям. Длины строк могут различаться. Для старта вне поля верни 0.",
+  "query": "размер связной области",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_max_items"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "connected_patch_size",
+    "description": "Размер одноцветной области.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "rows",
+        "start"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    rows = arguments['rows']\n    r, c = map(int, arguments['start'])\n    if not (0 <= r < len(rows) and 0 <= c < len(rows[r])):\n        return 0\n    color = rows[r][c]\n    seen = {(r, c)}\n    todo = [(r, c)]\n    while todo:\n        r, c = todo.pop()\n        for a, b in [(r-1,c), (r+1,c), (r,c-1), (r,c+1)]:\n            if 0 <= a < len(rows) and 0 <= b < len(rows[a]) and rows[a][b] == color and (a,b) not in seen:\n                seen.add((a,b))\n                todo.append((a,b))\n    return len(seen)"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rows": [
+          "aa.",
+          "a.."
+        ],
+        "start": [
+          0,
+          0
+        ]
+      },
+      "expected": 3
+    },
+    {
+      "arguments": {
+        "rows": [
+          "a.",
+          ".a"
+        ],
+        "start": [
+          0,
+          0
+        ]
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "rows": [
+          "xx",
+          "x",
+          "xx"
+        ],
+        "start": [
+          2,
+          1
+        ]
+      },
+      "expected": 5
+    },
+    {
+      "arguments": {
+        "rows": [],
+        "start": [
+          0,
+          0
+        ]
+      },
+      "expected": 0
+    }
+  ]
+}

@@ -4,12 +4,13 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from unicodedata import category
 
 from jsonschema import Draft202012Validator
 
 from evomind.ui_customization import (
     APPEARANCE_SCHEMA, LIBRARY_REPLACEMENT_BUTTON, UI_ADD_BUTTON, UI_BLOCK, UI_BUILTINS, UI_BUILTIN_FIELDS, UI_MOVABLE_BLOCKS,
-    check_widget, ui_edit_changes,
+    UI_HISTORY_BUTTON, check_widget, ui_edit_changes,
 )
 
 
@@ -18,7 +19,7 @@ SOURCE_NAME = f"web/{FILENAME}"
 PREFIX = "export default "
 MAX_UI_BUTTONS = 8
 MAX_UI_STATE_BYTES = 1024 * 1024
-EDITABLE_BUTTON = {"anyOf": [UI_ADD_BUTTON, LIBRARY_REPLACEMENT_BUTTON]}
+EDITABLE_BUTTON = {"anyOf": [UI_ADD_BUTTON, LIBRARY_REPLACEMENT_BUTTON, UI_HISTORY_BUTTON]}
 BUTTONS = {"type": "array", "maxItems": MAX_UI_BUTTONS, "items": EDITABLE_BUTTON}
 OVERRIDES = {"type": "object", "additionalProperties": False, "properties": {
     key: {"type": "object", "additionalProperties": False, "properties": UI_BUILTIN_FIELDS} for key in UI_BUILTINS
@@ -88,9 +89,16 @@ def _layout_inventory(layout):
 
 def _checked_label(label, kind="Надпись на кнопке"):
     label = label.strip()
-    if not label or not all(character.isprintable() for character in label):
+    if not label or not all(character.isprintable() or category(character) == "Zs" for character in label):
         raise ValueError(f"{kind} должна быть одной непустой строкой.")
     return label
+
+
+def _checked_confirmation(confirmation):
+    if not isinstance(confirmation, dict):
+        return confirmation
+    return {key: value if key == "accent" else _checked_label(value, "Надпись в диалоге")
+            for key, value in confirmation.items()}
 
 
 def _snapshot(state, buttons, overrides, *, layout=None):
@@ -190,6 +198,8 @@ class LocalUIButtons:
     def _with_button(state, button):
         Draft202012Validator(EDITABLE_BUTTON).validate(button)
         button = {**button, "label": _checked_label(button["label"])}
+        if "confirmation" in button:
+            button["confirmation"] = _checked_confirmation(button["confirmation"])
         buttons = state["buttons"]
         overrides = state.get("overrides", {})
         if "replaces" in button:
@@ -233,8 +243,10 @@ class LocalUIButtons:
         for change in (edit for edit in changes if edit["op"] not in LAYOUT_OPS):
             operation = change["op"]
             if operation == "add":
-                button = change["button"]
+                button = dict(change["button"])
                 label = _checked_label(button["label"])
+                if "confirmation" in button:
+                    button["confirmation"] = _checked_confirmation(button["confirmation"])
                 additions.append({**button, "label": label})
                 summary.append(f"Добавить «{label}»")
                 continue
@@ -247,6 +259,10 @@ class LocalUIButtons:
                 patch["label"] = _checked_label(patch["label"])
             builtin = target in UI_BUILTINS
             old = {**UI_BUILTINS[target], **overrides.get(target, {})} if builtin else custom[target]
+            if isinstance(patch.get("confirmation"), dict):
+                previous_confirmation = old.get("confirmation")
+                inherited = previous_confirmation if isinstance(previous_confirmation, dict) else {}
+                patch["confirmation"] = {**inherited, **_checked_confirmation(patch["confirmation"])}
             if builtin:
                 overrides[target] = {**overrides.get(target, {}), **({"hidden": True} if operation == "remove" else patch)}
             elif operation == "remove":
@@ -271,6 +287,8 @@ class LocalUIButtons:
 
         buttons = [*custom.values(), *additions]
         Draft202012Validator(BUTTONS).validate(buttons)
+        if sum(button["placement"] == "history" for button in buttons) > 1:
+            raise ValueError("В каждой строке истории можно разместить одну кнопку удаления чата.")
         labels = {(button["placement"], button["label"].casefold()) for button in buttons}
         if len(labels) != len(buttons):
             raise ValueError("В одном месте уже есть кнопка с такой надписью.")

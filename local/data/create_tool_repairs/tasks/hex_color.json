@@ -1,0 +1,81 @@
+{
+  "family": "hex_color",
+  "user": "Для набора палитр нужен перевод трёх каналов RGB в строку #RRGGBB. Каналы передам списком rgb в порядке красный, зелёный, синий. Буквы в результате нужны заглавные.",
+  "query": "кодирование трёх каналов RGB в шестнадцатеричную строку",
+  "errors": [
+    "unquoted_max_items",
+    "missing_colon",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "hex_color",
+    "description": "Форматирует три канала RGB в виде #RRGGBB.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rgb": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "rgb"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string",
+      "pattern": "^#[0-9A-F]{6}(?![\\s\\S])"
+    },
+    "source": "def run(arguments):\n    return '#' + ''.join(format(int(n), '02X') for n in arguments['rgb'])"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rgb": [
+          255,
+          0,
+          16
+        ]
+      },
+      "expected": "#FF0010"
+    },
+    {
+      "arguments": {
+        "rgb": [
+          0,
+          0,
+          0
+        ]
+      },
+      "expected": "#000000"
+    },
+    {
+      "arguments": {
+        "rgb": [
+          1,
+          15,
+          10
+        ]
+      },
+      "expected": "#010F0A"
+    },
+    {
+      "arguments": {
+        "rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      "expected": "#FFFFFF"
+    }
+  ]
+}

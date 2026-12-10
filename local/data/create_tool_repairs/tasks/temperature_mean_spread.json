@@ -1,0 +1,106 @@
+{
+  "family": "temperature_mean_spread",
+  "user": "По трём показаниям из поля measurements рассчитай среднюю температуру и разность максимума и минимума. Показания могут быть дробными. Верни [среднее, размах].",
+  "query": "средняя температура и размах показаний",
+  "errors": [
+    "missing_comma",
+    "unquoted_max_items",
+    "literal_newline"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "source": "def run(measurements):\n    return [sum(measurements) / 3, max(measurements) - min(measurements)]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "temperature_mean_spread",
+    "description": "Считает среднее и размах трёх показаний.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "measurements": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "measurements"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(arguments):\n    measurements = arguments['measurements']\n    return [sum(measurements) / 3, max(measurements) - min(measurements)]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "measurements": [
+          0,
+          3,
+          9
+        ]
+      },
+      "expected": [
+        4,
+        9
+      ]
+    },
+    {
+      "arguments": {
+        "measurements": [
+          -4,
+          -3,
+          -2
+        ]
+      },
+      "expected": [
+        -3,
+        2
+      ]
+    },
+    {
+      "arguments": {
+        "measurements": [
+          7,
+          7,
+          7
+        ]
+      },
+      "expected": [
+        7,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "measurements": [
+          1.5,
+          3.0,
+          4.5
+        ]
+      },
+      "expected": [
+        3,
+        3
+      ]
+    }
+  ]
+}

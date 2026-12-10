@@ -1,0 +1,114 @@
+{
+  "family": "anagram_buckets",
+  "user": "Сгруппируй слова, состоящие из одинакового набора букв с учётом повторов. Регистр значим. Сохрани порядок первого появления групп и исходный порядок слов внутри каждой группы, включая дубликаты.",
+  "query": "группировка анаграмм с сохранением порядка",
+  "errors": [
+    "missing_schema_comma",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "anagram_buckets",
+    "description": "Группирует слова с одинаковым составом букв.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "words"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "source": "def run(arguments):\n    groups = {}\n    for word in arguments['words']:\n        key = ''.join(sorted(word))\n        groups.setdefault(key, []).append(word)\n    return list(groups.values())"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "words": [
+          "сон",
+          "нос",
+          "лес",
+          "село",
+          "сон"
+        ]
+      },
+      "expected": [
+        [
+          "сон",
+          "нос",
+          "сон"
+        ],
+        [
+          "лес"
+        ],
+        [
+          "село"
+        ]
+      ]
+    },
+    {
+      "arguments": {
+        "words": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "words": [
+          "a",
+          "aa",
+          "A",
+          "a"
+        ]
+      },
+      "expected": [
+        [
+          "a",
+          "a"
+        ],
+        [
+          "aa"
+        ],
+        [
+          "A"
+        ]
+      ]
+    },
+    {
+      "arguments": {
+        "words": [
+          "",
+          "ток",
+          "",
+          "кот"
+        ]
+      },
+      "expected": [
+        [
+          "",
+          ""
+        ],
+        [
+          "ток",
+          "кот"
+        ]
+      ]
+    }
+  ]
+}

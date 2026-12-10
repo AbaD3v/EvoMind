@@ -1,0 +1,99 @@
+{
+  "family": "first_fit_bins",
+  "user": "Укладывай предметы по порядку в первую коробку с достаточным остатком. При необходимости добавляй новую. Верни загрузку каждой коробки. Если предмет тяжелее вместимости, верни null.",
+  "query": "упаковка методом первого подходящего контейнера",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "first_fit_bins",
+    "description": "Размещает предметы по правилу первой подходящей коробки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "weights": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "weights",
+        "capacity"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    loads = []\n    capacity = int(arguments['capacity'])\n    for w in map(int, arguments['weights']):\n        if w > capacity:\n            return None\n        for j in range(len(loads)):\n            if loads[j] + w <= capacity:\n                loads[j] += w\n                break\n        else:\n            loads.append(w)\n    return loads"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "weights": [
+          6,
+          6,
+          4,
+          3
+        ],
+        "capacity": 10
+      },
+      "expected": [
+        10,
+        9
+      ]
+    },
+    {
+      "arguments": {
+        "weights": [],
+        "capacity": 9
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "weights": [
+          3,
+          11
+        ],
+        "capacity": 10
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "weights": [
+          2,
+          3,
+          4
+        ],
+        "capacity": 5
+      },
+      "expected": [
+        5,
+        4
+      ]
+    }
+  ]
+}

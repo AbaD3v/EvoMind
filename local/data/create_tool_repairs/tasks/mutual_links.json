@@ -1,0 +1,126 @@
+{
+  "family": "mutual_links",
+  "user": "Из направленных пар имён выдели пары с двумя противоположными связями. Игнорируй ссылки на себя и повторы. Отсортируй имена внутри каждой пары и затем весь список.",
+  "query": "поиск взаимных направленных связей",
+  "errors": [
+    "missing_comma",
+    "unquoted_max_items",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "mutual_links",
+    "description": "Перечисляет различные взаимные связи.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "required": [
+        "links"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "source": "def run(arguments):\n    links = {(a, b) for a, b in arguments['links']}\n    return [list(p) for p in sorted((a, b) for a, b in links if a < b and (b, a) in links)]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "links": [
+          [
+            "b",
+            "a"
+          ],
+          [
+            "a",
+            "b"
+          ],
+          [
+            "a",
+            "b"
+          ],
+          [
+            "c",
+            "a"
+          ]
+        ]
+      },
+      "expected": [
+        [
+          "a",
+          "b"
+        ]
+      ]
+    },
+    {
+      "arguments": {
+        "links": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "links": [
+          [
+            "a",
+            "a"
+          ]
+        ]
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "links": [
+          [
+            "x",
+            "z"
+          ],
+          [
+            "z",
+            "x"
+          ],
+          [
+            "b",
+            "a"
+          ],
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      "expected": [
+        [
+          "a",
+          "b"
+        ],
+        [
+          "x",
+          "z"
+        ]
+      ]
+    }
+  ]
+}

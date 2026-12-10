@@ -7,8 +7,11 @@ from time import monotonic
 MAX_REPLAY_BYTES = 1024 * 1024
 MAX_COMPLETED_REQUESTS = 4
 REPLAY_SECONDS = 300
+UI_CHECK_SECONDS = 35
 CANCELLED_FRAME = (json.dumps({"type": "answer", "text": "Запрос остановлен.", "ok": False, "cancelled": True},
                               ensure_ascii=False) + "\n").encode("utf-8")
+FAILED_FRAME = (json.dumps({"type": "answer", "text": "Не удалось завершить запрос EvoMind. Попробуй ещё раз.",
+                            "ok": False}, ensure_ascii=False) + "\n").encode("utf-8")
 
 
 class LocalChatRequest:
@@ -21,6 +24,9 @@ class LocalChatRequest:
         self.frame_bytes = 0
         self.done = False
         self.cancel_requested = False
+        self.ui_check = None
+        self.ui_feedback = None
+        self.committing = False
 
     def _append(self, frame):
         if self.id is None:
@@ -48,9 +54,43 @@ class LocalChatRequest:
             self.changed.notify_all()
 
     def cancel(self):
-        self.cancel_requested = True
-        self.cancelled.set()
-        self.finish(CANCELLED_FRAME)
+        with self.changed:
+            if self.done or self.committing:
+                return False
+            self.cancel_requested = True
+            self.cancelled.set()
+            self.finish(CANCELLED_FRAME)
+            return True
+
+    def begin_commit(self):
+        with self.changed:
+            if self.done:
+                return False
+            self.committing = True
+            return True
+
+    def check_widgets(self, number, widgets):
+        frame = {"type": "ui_check", "number": number, "widgets": widgets}
+        with self.changed:
+            if self.done:
+                return None
+            self.ui_check = (number, {item["index"] for item in widgets})
+            self.ui_feedback = None
+            self._append((json.dumps(frame, ensure_ascii=False) + "\n").encode("utf-8"))
+            self.changed.notify_all()
+            self.changed.wait_for(lambda: self.done or self.ui_feedback is not None, timeout=UI_CHECK_SECONDS)
+            self.ui_check = None
+            return self.ui_feedback
+
+    def report_ui_check(self, number, failure):
+        with self.changed:
+            if self.done or self.ui_check is None or number != self.ui_check[0] or self.ui_feedback is not None:
+                return False
+            if failure is not None and failure["index"] not in self.ui_check[1]:
+                return False
+            self.ui_feedback = {"failure": failure}
+            self.changed.notify_all()
+            return True
 
     def replay(self):
         cursor = 0
@@ -82,22 +122,19 @@ class LocalChatRequests:
     def begin(self, request_id):
         with self.lock:
             self._prune()
-            if self.active is not None or request_id in self.completed:
-                return None
+            if request_id in self.completed:
+                return None, False
+            if self.active is not None:
+                return None, self.active.cancel_requested
             self.active = LocalChatRequest(request_id)
-            return self.active
+            return self.active, False
 
     def cancel(self, request_id):
         with self.lock:
             if self.active is None or self.active.id != request_id:
                 return False
             # End the response now and keep the model reserved until the worker exits.
-            self.active.cancel()
-            return True
-
-    def is_cancelling(self):
-        with self.lock:
-            return self.active is not None and self.active.cancel_requested
+            return self.active.cancel()
 
     def find(self, request_id):
         with self.lock:

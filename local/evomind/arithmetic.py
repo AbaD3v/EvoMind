@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from math import isqrt
+from math import isfinite, isqrt
 
 from jsonschema import Draft202012Validator, ValidationError
 
@@ -16,6 +16,15 @@ REQUEST = re.compile(
     r"\b(?:найди(?:те)?|вычисли(?:те)?|посчитай(?:те)?)\s+"
     r"(?:значение\s+)?(?:арифметического\s+)?выражени[ея]\b", re.IGNORECASE,
 )
+_LITERAL_PREFIX = re.compile(
+    r"^(?:пожалуйста,?\s+)?(?:(?:найди(?:те)?|вычисли(?:те)?|посчитай(?:те)?)\b"
+    r"(?:\s+(?:значение\s+)?(?:арифметического\s+)?выражени[ея]\b)?|сколько\s+будет\b)\s*:?\s*",
+    re.IGNORECASE,
+)
+_FORMULA_CHARACTERS = re.compile(r"(?:[0-9.()+*/% \t-]|sqrt)+")
+_FORMULA_SYMBOLS = str.maketrans({"×": "*", "·": "*", "÷": "/", ":": "/", "−": "-", "^": "**", "√": "sqrt"})
+_RESULT_OPERATORS = {"math:add": "+", "math:subtract": "-", "math:multiply": "*", "math:divide": "/",
+                     "math:power": "**", "math:remainder": "%"}
 SCHEMA = {"type": "object", "properties": {"expression": {"type": "string"}},
           "required": ["expression"], "additionalProperties": False}
 INSTRUCTIONS = (
@@ -51,8 +60,9 @@ _COMPOUND = re.compile(
 _SCALE = r"(?:тысяч|миллион|миллиард|триллион)\w*"
 _LEFT_SCALE = re.compile(rf"\b{_SCALE}\s*$", re.IGNORECASE)
 _RIGHT_SCALE_OR_DECIMAL = re.compile(rf"\s+(?:{_SCALE}|цел\w*)\b", re.IGNORECASE)
-_DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?\Z")
-_BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+_DECIMAL = re.compile(r"(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)\Z")
+_BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.Mod: operator.mod}
 
 
 def normalize_numbers(text):
@@ -75,6 +85,84 @@ class Formula:
     expression: str
     value: Fraction
     approximate: bool
+
+
+def literal_formula(question):
+    """Recognize a complete expression so its operands never pass through a model."""
+    text = question.strip()
+    prefix = _LITERAL_PREFIX.match(text)
+    if prefix is not None:
+        text = text[prefix.end():]
+    if text.endswith(("?", "=", ".")):
+        text = text[:-1].rstrip()
+    expression = re.sub(r"(?<=[0-9]),(?=[0-9])", ".", text.casefold().translate(_FORMULA_SYMBOLS))
+    if not _FORMULA_CHARACTERS.fullmatch(expression) or not re.search(r"[0-9]", expression):
+        return None
+    if prefix is None and not any(symbol in expression for symbol in "+-*/%("):
+        return None
+    return expression
+
+
+def _binary_formula(tool_id, left, right):
+    if tool_id == "math:distance":
+        left, right = max(left, right), min(left, right)
+        tool_id = "math:subtract"
+    a, b = (format(value, "f") if isinstance(value, Decimal) else str(value) for value in (left, right))
+    if tool_id == "math:rectangle_perimeter":
+        return f"2 * (({a}) + ({b}))"
+    return f"({a}) {_RESULT_OPERATORS[tool_id]} ({b})"
+
+
+def fraction_formula(result, tool_id, operand):
+    if re.fullmatch(r"-?[0-9]+/[1-9][0-9]*", result):
+        return _binary_formula(tool_id, result, operand)
+    return None
+
+
+def _rounds_as_number(value):
+    if isinstance(value, Fraction) and value.denominator == 1:
+        return False
+    try:
+        number = float(value)
+    except OverflowError:
+        return True
+    return not isfinite(number) or Fraction(str(number)) != value
+
+
+def exact_binary_formula(tool_id, left, right):
+    decimals = [value for value in (left, right) if isinstance(value, Decimal)]
+    if tool_id == "math:rectangle_perimeter" and min(left, right) < 0:
+        return None
+    if not (decimals or tool_id == "math:divide" or (tool_id == "math:power" and right < 0)):
+        return None
+    expression = _binary_formula(tool_id, left, right)
+    if any(_rounds_as_number(value) for value in decimals):
+        return expression
+    try:
+        return expression if _rounds_as_number(evaluate(expression).value) else None
+    except (SyntaxError, ValueError, ArithmeticError, RecursionError):
+        return expression if decimals else None
+
+
+def exact_chain_formula(operations):
+    """Keep a fully recognized chain in rational arithmetic when a step would round."""
+    expressions = []
+    needs_exact = False
+    for tool_id, arguments in operations:
+        operands = arguments["a"], arguments["b"]
+        # Recognized distances and perimeters take literal operands.
+        if tool_id == "math:rectangle_perimeter" and min(operands) < 0:
+            return None
+        needs_exact |= any(isinstance(value, Decimal) and _rounds_as_number(value) for value in operands)
+        left, right = (expressions[value["$result"] - 1] if isinstance(value, dict) else value for value in operands)
+        expression = _binary_formula(tool_id, left, right)
+        expressions.append(expression)
+        try:
+            result = evaluate(expression).value
+        except (SyntaxError, ValueError, ArithmeticError, RecursionError):
+            return expression if needs_exact else None
+        needs_exact |= _rounds_as_number(result)
+    return expressions[-1] if needs_exact else None
 
 
 def evaluate(expression, required_numbers=()):
@@ -177,7 +265,20 @@ def _answer(formula, events):
             "answer": f"Формула — {formula.expression}\nРезультат — {marker}{value}."}
 
 
-def solve_expression(question, generate, verify, events, *, previous_turn=None):
+def solve_expression(question, generate, verify, events, *, previous_turn=None, literal=None):
+    if literal is not None:
+        try:
+            return _answer(evaluate(literal), events)
+        except ZeroDivisionError:
+            reason = "Деление на ноль невозможно."
+        except ValueError as error:
+            reason = str(error)
+        except (SyntaxError, ArithmeticError, RecursionError):
+            reason = "Проверь числа, знаки и скобки в выражении."
+        events.append({"actor": "runtime", "action": "EVALUATE_EXPRESSION", "status": "rejected",
+                       "expression": literal[:500], "error": reason})
+        return {"status": "verification_rejected", "answer": reason}
+
     normalized, numbers = normalize_numbers(question)
     task = {"question": normalized, "numbers": numbers}
     if previous_turn is not None:

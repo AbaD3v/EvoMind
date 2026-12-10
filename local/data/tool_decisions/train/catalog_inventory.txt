@@ -1,0 +1,10 @@
+Какие инструменты у тебя сейчас есть в библиотеке? Достаточно названий. | {"route":"list_tools","tools":["character_runs","common_prefix"]}
+Покажи список сохранённых инструментов, чтобы я выбрал, чем обработать CSV. | {"route":"list_tools","tools":["csv_field","split_escaped_fields","key_value_lines"]}
+Что уже лежит в каталоге инструментов после прошлых запусков? | {"route":"list_tools","tools":["first_fit_bins","stock_totals"]}
+Перечисли инструменты, которые можно вызвать из библиотеки. Хочу увидеть версии. | {"route":"list_tools","tools":["rotate_square","spiral_readout","ragged_column_totals"]}
+Сначала покажи весь список инструментов. Конкретную функцию выберу сам. | {"route":"list_tools","tools":["fibonacci_number","modular_power"]}
+Выведи список инструментов библиотеки для ревизии, без исходников. | {"route":"list_tools","tools":["mask_identifier","xml_text_escape"]}
+Какие инструменты мы уже сохранили для работы со строками? Покажи сам реестр. | {"route":"list_tools","tools":["phrase_palindrome","common_prefix","word_wrap"]}
+Загляни в каталог и перечисли все инструменты с их идентификаторами. | {"route":"list_tools","tools":["walk_endpoint","shortest_hops"]}
+Где посмотреть, какие у тебя есть инструменты? Выведи список прямо здесь. | {"route":"list_tools","tools":["choose_count"]}
+Библиотека сейчас пустая или у тебя уже есть инструменты? Покажи, что в ней хранится. | {"route":"list_tools"}

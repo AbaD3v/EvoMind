@@ -1,0 +1,103 @@
+{
+  "family": "align_table_columns",
+  "user": "Подготовь строки моноширинной таблицы. Форматируй столбцы по максимальной длине текста в символах, разделяя одним пробелом. Пустые клетки дополни пустыми строками, пробелы справа у каждой готовой строки убери.",
+  "query": "выравнивание текстовых столбцов по ширине",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "align_table_columns",
+    "description": "Форматирует таблицу с выравниванием влево.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": "def run(arguments):\n    rows = arguments['rows']\n    widths = []\n    for row in rows:\n        for j, cell in enumerate(row):\n            if j == len(widths):\n                widths.append(0)\n            widths[j] = max(widths[j], len(cell))\n    return [' '.join(row[j].ljust(widths[j]) for j in range(len(row))).rstrip(' ') for row in rows]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rows": [
+          [
+            "A",
+            "10"
+          ],
+          [
+            "BB",
+            "2"
+          ]
+        ]
+      },
+      "expected": [
+        "A  10",
+        "BB 2"
+      ]
+    },
+    {
+      "arguments": {
+        "rows": [
+          [
+            "solo"
+          ],
+          [],
+          [
+            "x",
+            "y"
+          ]
+        ]
+      },
+      "expected": [
+        "solo",
+        "",
+        "x    y"
+      ]
+    },
+    {
+      "arguments": {
+        "rows": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "rows": [
+          [
+            "",
+            "x"
+          ],
+          [
+            "ab",
+            ""
+          ]
+        ]
+      },
+      "expected": [
+        "   x",
+        "ab"
+      ]
+    }
+  ]
+}

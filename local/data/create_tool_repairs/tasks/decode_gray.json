@@ -1,0 +1,59 @@
+{
+  "family": "decode_gray",
+  "user": "Декодируй беззнаковое целое из отражённого двоичного кода Грея в обычное число. Вход и выход заданы десятичными числами.",
+  "query": "декодирование числа из кода Грея",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "decode_gray",
+    "description": "Декодирует целочисленный код Грея.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "gray": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "gray"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    gray = int(arguments['gray'])\n    value = 0\n    while gray:\n        value ^= gray\n        gray >>= 1\n    return value"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "gray": 0
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "gray": 3
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "gray": 6
+      },
+      "expected": 4
+    },
+    {
+      "arguments": {
+        "gray": 8
+      },
+      "expected": 15
+    }
+  ]
+}

@@ -1135,6 +1135,19 @@ def _used_result_paths(steps, source, result_path):
     return paths
 
 
+def _check_linked_pair(actions, steps):
+    if len(actions) != 2 or not actions[1].get("confirmed_builtin") or "arguments" not in actions[1]:
+        return
+    tool_id = actions[1]["operation"]
+    operand = actions[1]["arguments"]["b"]
+    selected = steps[1] if len(steps) == 2 else {}
+    actual = selected.get("arguments", {})
+    source = actual.get("a")
+    if (selected.get("tool_id") != tool_id or not isinstance(source, dict) or source.get("$result") != 1
+            or not same_json_value(operand, actual.get("b"))):
+        raise ValueError(f"Для второго действия используй {tool_id}. Передай результат шага 1 в a и число {operand} в b.")
+
+
 def _review_pair_tools(review, question, actions, steps, records, result_path, events, attempt, completed):
     if len(actions) != 2 or len(steps) != 2:
         return
@@ -1367,6 +1380,7 @@ def run_chain(question, cards, library, pool, generate, events, *, verify=None, 
             steps, inputs = _instantiate(planned, plan["example"]) if save_workflow else (planned, {})
             if not same_json_value(prefix, steps[:len(prefix)]):
                 raise ValueError(f"План изменил уже выполненные шаги 1–{len(prefix)}. Их результаты сохранены.")
+            _check_linked_pair(pair_actions, steps)
             collect_searches = bool(web and not save_workflow and not final_web_tool and not result_path
                                     and len(steps) > 1 and all(step.get("tool_id") == "web_search"
                                     and isinstance(step["arguments"].get("query"), str) for step in steps))

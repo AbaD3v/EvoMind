@@ -1,0 +1,86 @@
+{
+  "family": "first_overdraft",
+  "user": "Найди индекс первой операции, после которой баланс станет отрицательным. Ноль допустим, индекс с нуля. Если все операции покрыты, верни null.",
+  "query": "первая операция с перерасходом остатка",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "first_overdraft",
+    "description": "Определяет позицию первого отрицательного остатка.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "opening": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "opening",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    balance = int(arguments['opening'])\n    for index, change in enumerate(arguments['changes']):\n        balance += int(change)\n        if balance < 0:\n            return index\n    return None"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "opening": 4,
+        "changes": [
+          -4,
+          -1,
+          5
+        ]
+      },
+      "expected": 1
+    },
+    {
+      "arguments": {
+        "opening": 0,
+        "changes": [
+          -1
+        ]
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "opening": 5,
+        "changes": [
+          -2,
+          -3
+        ]
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "opening": 0,
+        "changes": []
+      },
+      "expected": null
+    }
+  ]
+}

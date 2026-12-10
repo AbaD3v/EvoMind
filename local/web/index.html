@@ -7,7 +7,7 @@
   <meta name="evomind-oauth-client-id" content="">
   <meta name="evomind-guest" content="true">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#18202e">
+  <meta name="theme-color" content="#10121c">
   <title>EvoMind</title>
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
@@ -24,7 +24,17 @@
       <label class="search"><span class="icon" data-icon="search" aria-hidden="true"></span>
         <input id="search" type="search" placeholder="Поиск по чатам" aria-label="Поиск по чатам">
       </label>
-      <div class="history-title">История</div>
+      <div class="history-heading">
+        <span class="history-title">История</span>
+        <div class="history-filters">
+          <button id="history-archive" class="small-button history-filter" type="button" aria-pressed="false" aria-controls="history" hidden>
+            <span class="icon" data-ui-icon aria-hidden="true" hidden></span><span data-ui-label>Архив</span>
+          </button>
+          <button id="history-trash" class="small-button history-filter" type="button" aria-pressed="false" aria-controls="history" hidden>
+            <span class="icon" data-ui-icon aria-hidden="true" hidden></span><span data-ui-label>Корзина</span>
+          </button>
+        </div>
+      </div>
       <p class="history-empty" id="history-warning" role="status" hidden>Не удалось сохранить изменения истории. Текущий чат можно скачать через меню.</p>
       <nav id="history" aria-label="Сохранённые чаты"></nav>
     </div>
@@ -35,7 +45,10 @@
       <button class="small-button icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="История чатов" aria-controls="sidebar" aria-expanded="false">
         <span class="icon" data-icon="menu" aria-hidden="true"></span>
       </button>
-      <div class="topbar-title"><span class="icon" data-icon="chat_bubble" aria-hidden="true"></span><h1 id="chat-title">Новый чат</h1></div>
+      <div class="topbar-title">
+        <span class="icon" data-icon="chat_bubble" aria-hidden="true"></span>
+        <h1 id="chat-title">Новый чат</h1><span class="chat-archive-label" id="chat-archived" hidden>В архиве</span>
+      </div>
       <div class="topbar-actions">
         <span id="guest-gpu-label" class="small-button" hidden>Домашняя GPU</span>
         <button class="small-button account-button" id="hf-account" type="button" disabled>
@@ -52,10 +65,12 @@
           <div class="menu-items">
             <button id="open-home-gpu" type="button" hidden>Открыть чат на моём ПК</button>
             <button id="rename-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Переименовать чат</span></button>
+            <button id="archive-chat" type="button" hidden>Переместить в архив</button>
             <button id="export-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Скачать чат</span></button>
             <button id="export-chat-backup" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Скачать все чаты</span></button>
             <button id="import-chat" type="button"><span class="icon" aria-hidden="true" data-ui-icon hidden></span><span data-ui-label>Загрузить историю из файла</span></button>
             <button id="undo-appearance" type="button" hidden>Отменить правку оформления</button>
+            <button id="improve-interface" type="button" hidden>Улучшить интерфейс</button>
             <button id="undo-ui-code" type="button" hidden>Отменить правку кода</button>
           </div>
         </details>
@@ -64,18 +79,31 @@
     <div class="ui-layout-slot ui-layout-chat-top" id="ui-layout-chat_top" hidden></div>
     <main class="conversation" id="conversation" aria-labelledby="chat-title">
       <div class="empty" id="empty">
-        <span class="empty-icon" aria-hidden="true"><span class="brand-mark"></span></span>
-        <h2>Спроси EvoMind</h2>
+        <div class="welcome-mark" aria-hidden="true">
+          <span class="welcome-grid"></span>
+          <span class="welcome-ring"></span>
+          <span class="empty-icon"><span class="brand-mark"></span></span>
+        </div>
+        <h2>Спроси <span>EvoMind</span></h2>
         <div class="examples">
-          <button class="example example-chain" type="button" data-example data-prompt="Ширина интервала 2–9, затем удвоение.">
+          <button class="example example-interface" id="example-interface" type="button" data-example hidden
+            data-prompt="Добавь в шапку кнопку «Библиотека расчётов» с иконкой из четырёх плиток. Пусть она открывает библиотеку инструментов.">
+            <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="add"></span></span>
+            <span class="example-label">Создать кнопку</span>
+            <span class="icon example-arrow" data-icon="arrow_forward" aria-hidden="true"></span>
+          </button>
+          <button class="example example-chain" type="button" data-example data-prompt="Ширина интервала 2–9, затем удвоение."
+            data-tools-only-label="Посчитать формулу" data-tools-only-prompt="(7 − 2) × 3">
             <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="timeline"></span></span>
             <span class="example-label">Удвоить ширину интервала</span>
           </button>
-          <button class="example" type="button" data-example>
+          <button class="example" type="button" data-example
+            data-tools-only-label="Сложить дроби" data-tools-only-prompt="1/3 + 1/6">
             <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="timeline"></span></span>
             <span class="example-label">Найди НОД чисел F(10) и F(12)</span>
           </button>
-          <button class="example" type="button" data-example data-prompt="Создай и сохрани инструмент для расчёта периметра прямоугольника. Примени его к прямоугольнику со сторонами 7 и 5.">
+          <button class="example" type="button" data-example data-prompt="Создай и сохрани инструмент для расчёта периметра прямоугольника. Примени его к прямоугольнику со сторонами 7 и 5."
+            data-tools-only-label="Связать вычисления" data-tools-only-prompt="Ширина интервала 2–9, затем удвоение.">
             <span class="example-icon" aria-hidden="true"><span class="icon" data-icon="widgets"></span></span>
             <span class="example-label">Инструмент для периметра</span>
           </button>
@@ -86,6 +114,7 @@
     <div class="ui-layout-slot ui-layout-chat-bottom" id="ui-layout-chat_bottom" hidden></div>
     <div class="composer-wrap">
       <div class="ui-buttons ui-buttons-composer" id="ui-buttons-composer" hidden></div>
+      <p class="tools-only-note" id="tools-only-note" hidden>Режим без модели. Доступны формулы и готовые инструменты.</p>
       <button class="jump-latest" id="jump-latest" type="button" aria-label="К последнему сообщению" title="К последнему сообщению" hidden>
         <span class="icon" data-icon="arrow_downward" aria-hidden="true"></span>
       </button>

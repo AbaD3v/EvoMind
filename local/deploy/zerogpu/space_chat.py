@@ -45,7 +45,7 @@ def _render(progress, answer=None):
 
 
 def _updates(message, generate, library, *, include_thinking=False, cancel_event=None, previous_turn=None,
-             workspace=None):
+             workspace=None, validate_ui_changes=None):
     question = message.strip()
     if not question:
         yield "answer", {"text": "Напиши задачу или спроси, какие инструменты есть в библиотеке.", "ok": False}
@@ -77,6 +77,8 @@ def _updates(message, generate, library, *, include_thinking=False, cancel_event
         call_model.reply = generate.reply
     if hasattr(generate, "write_widget"):
         call_model.write_widget = guarded(generate.write_widget)
+    if hasattr(generate, "plan_ui"):
+        call_model.plan_ui = guarded(generate.plan_ui)
     if hasattr(generate, "route"):
         call_model.route = guarded(generate.route)
     if stream_plan is not None:
@@ -95,7 +97,8 @@ def _updates(message, generate, library, *, include_thinking=False, cancel_event
         call_model.plan_bound_tool = guarded(generate.plan_bound_tool)
     if cancel_event is not None and hasattr(generate, "review_chain"):
         call_model.review_chain = guarded(generate.review_chain)
-    verify = guarded(lambda messages, schema: generate.without_adapter(messages, schema))
+    call_model.tools_only = getattr(generate, "tools_only", False)
+    verify = None if call_model.tools_only else guarded(lambda messages, schema: generate.without_adapter(messages, schema))
 
     def notify(event):
         check_open()
@@ -117,7 +120,8 @@ def _updates(message, generate, library, *, include_thinking=False, cancel_event
             with TemporaryDirectory() as directory:
                 report = run_catalog(call_model, Path(directory), library.path, [question],
                                      verify=verify, on_event=notify, quiet=True, web=WebTools(),
-                                     previous_turn=previous_turn, workspace=workspace)
+                                     previous_turn=previous_turn, workspace=workspace,
+                                     validate_ui_changes=validate_ui_changes)
             check_open()
             local = cancel_event is not None
             answer = chat_answer(report["requests"][0], include_workflow_draft=local, include_tool_refs=local)
@@ -365,18 +369,21 @@ def _describe_event(event):
     if action == "LIST_TOOLS":
         return None, "Получил список сохранённых инструментов", "success", [], []
     if action == "EVALUATE_EXPRESSION":
+        if status == "rejected":
+            return None, "Не удалось вычислить формулу", "error", [_detail("Причина", event["error"])], []
         return None, "Вычислил значение по формуле", "success", [], []
     return None
 
 
 def stream_events(message, generate, library, *, include_thinking=True, cancel_event=None, previous_turn=None,
-                  workspace=None):
+                  workspace=None, validate_ui_changes=None):
     pending = {}
     creations = {}
     ids = count(1)
     thinking_id = None
     for kind, content in _updates(message, generate, library, include_thinking=include_thinking,
-                                  cancel_event=cancel_event, previous_turn=previous_turn, workspace=workspace):
+                                  cancel_event=cancel_event, previous_turn=previous_turn, workspace=workspace,
+                                  validate_ui_changes=validate_ui_changes):
         if kind == "thinking":
             if thinking_id is not None:
                 yield {"type": "thinking", "id": thinking_id, "delta": content}

@@ -1,0 +1,102 @@
+{
+  "family": "complex_conjugate",
+  "user": "Для серии комплексных чисел нужен инструмент. В поле pair передам два целых числа [действительная часть, мнимая часть]. Верни сопряжённое число в том же виде.",
+  "query": "сопряжение комплексного числа",
+  "errors": [
+    "unquoted_max_items",
+    "missing_comma",
+    "missing_colon"
+  ],
+  "contract_draft": {
+    "input_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(pair):\n    real, imag = map(int, pair)\n    return [real, -imag]"
+  },
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "complex_conjugate",
+    "description": "Меняет знак мнимой части.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pair": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "pair"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(arguments):\n    pair = arguments['pair']\n    real, imag = map(int, pair)\n    return [real, -imag]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "pair": [
+          4,
+          7
+        ]
+      },
+      "expected": [
+        4,
+        -7
+      ]
+    },
+    {
+      "arguments": {
+        "pair": [
+          -3,
+          -5
+        ]
+      },
+      "expected": [
+        -3,
+        5
+      ]
+    },
+    {
+      "arguments": {
+        "pair": [
+          0,
+          0
+        ]
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "pair": [
+          3.0,
+          2
+        ]
+      },
+      "expected": [
+        3,
+        -2
+      ]
+    }
+  ]
+}

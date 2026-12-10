@@ -23,6 +23,8 @@ export function isChatHistoryKey(key) {
 export function loadChatHistory(storage) {
   const chats = new Map();
   const views = [];
+  const archived = new Map();
+  const trashed = new Map();
   const legacy = readRecord(storage, LEGACY_KEY);
   for (const chat of Array.isArray(legacy) ? legacy : []) {
     if (typeof chat?.id !== "string" || typeof chat.title !== "string" || !Array.isArray(chat.turns)) continue;
@@ -55,6 +57,10 @@ export function loadChatHistory(storage) {
       if (typeof value === "boolean") views.push({ id, turnId, field, value });
       continue;
     }
+    if (part === "archived" || part === "trashed") {
+      if (typeof value === "boolean") (part === "archived" ? archived : trashed).set(id, value);
+      continue;
+    }
     if (part !== "title" && part !== "turn" && part !== "import") continue;
     let chat = chats.get(id);
     if (!chat) {
@@ -75,15 +81,22 @@ export function loadChatHistory(storage) {
     const turn = chats.get(id)?.turns.get(turnId);
     if (turn) applyView(turn, field, value);
   }
-  return [...chats.values()].filter((chat) => chat.turns.size).map(({ id, title, turns }) => {
-    const ordered = [...turns.values()].sort((left, right) => sentTime(left) - sentTime(right));
-    return { id, title: title ?? titleFromMessage(ordered[0].question), turns: ordered };
+  return [...chats].filter(([, chat]) => chat.turns.size).map(([key, chat]) => {
+    const { id, title, turns, originalId } = chat;
+    const ordered = [...turns.values()].sort((left, right) => sentTime(left) - sentTime(right)).map(recoverStoredTurn);
+    return { id, title: title ?? titleFromMessage(ordered[0].question), turns: ordered,
+      ...(originalId && { originalId }),
+      ...((archived.get(key) ?? chat.archived) && { archived: true }),
+      ...((trashed.get(key) ?? chat.trashed) && { trashed: true }) };
   }).sort((left, right) => sentTime(right.turns.at(-1)) - sentTime(left.turns.at(-1)));
 }
 
 function fillImportedChat(chat, record) {
   if (typeof record?.title !== "string" || !Array.isArray(record.turns)) return;
   chat.title ??= record.title;
+  chat.archived ??= record.archived === true;
+  chat.trashed ??= record.trashed === true;
+  if (typeof record.originalId === "string" && record.originalId) chat.originalId ??= record.originalId;
   for (const turn of record.turns) {
     if (isTurn(turn) && !chat.turns.has(turn.id)) chat.turns.set(turn.id, turn);
   }
@@ -100,7 +113,7 @@ function fields(value, types) {
   }));
 }
 
-function importedWebResult(value) {
+function readWebResult(value) {
   const result = fields(value, {
     type: "string", url: "string", title: "string", description: "string", text: "string", excerpt: "string",
     layout: "string", accent: "string", show_description: "boolean", show_excerpt: "boolean",
@@ -131,7 +144,7 @@ export function toolReferences(value) {
   });
 }
 
-function importedAnswer(value) {
+export function readChatAnswer(value) {
   if (value == null) return null;
   const answer = fields(value, {
     text: "string", ok: "boolean", cancelled: "boolean", guestQuota: "boolean",
@@ -140,7 +153,7 @@ function importedAnswer(value) {
   if (answer.text === undefined || answer.ok === undefined) return undefined;
   const presentation = fields(value.presentation, { lead: "string", explanation: "string", tool_note: "string" });
   if (presentation.lead !== undefined) answer.presentation = presentation;
-  const webResult = importedWebResult(value.webResult);
+  const webResult = readWebResult(value.webResult);
   if (webResult) answer.webResult = webResult;
   const appearance = appearancePatch(value.appearancePatch);
   if (Object.keys(appearance).length) answer.appearancePatch = appearance;
@@ -151,17 +164,30 @@ function importedAnswer(value) {
   return answer;
 }
 
-function importedStep(value) {
+export function readChatStep(value) {
   const validId = (id) => Number.isSafeInteger(id) || (typeof id === "string" && /^[\w:/-]{1,128}$/u.test(id));
   if (!validId(value?.id) || typeof value.title !== "string" || !Array.isArray(value.details) ||
       !["info", "running", "error", "success"].includes(value.status)) return null;
-  const details = value.details.map((detail) => fields(detail, { label: "string", text: "string", code: "boolean" }));
+  const details = value.details.map((detail) => fields(detail, { label: "string", text: "string", code: "boolean" }))
+    .filter((detail) => detail.label !== undefined && detail.text !== undefined);
   return {
     type: "step", id: value.id, ...(validId(value.parent_id) ? { parent_id: value.parent_id } : {}),
     title: value.title, status: value.status, details,
     ...fields(value, { group: "boolean", phase: "string", streams_text: "boolean", thinkingText: "string",
       elapsedMs: "number", tool_name: "string" }),
   };
+}
+
+function recoverStoredTurn(turn) {
+  const steps = new Map();
+  for (const raw of turn.steps) {
+    const step = readChatStep(raw);
+    if (step) steps.set(step.id, step);
+  }
+  const answer = readChatAnswer(turn.answer);
+  return { ...turn, steps: [...steps.values()], answer: answer === undefined
+    ? { text: "Не удалось прочитать сохранённый ответ.", ok: false }
+    : answer };
 }
 
 function normalizeChat(value) {
@@ -171,8 +197,8 @@ function normalizeChat(value) {
   const seen = new Set();
   for (const turn of value.turns) {
     if (!isTurn(turn) || !/^[\w:-]{1,128}$/u.test(turn.id) || seen.has(turn.id)) return null;
-    const answer = importedAnswer(turn.answer);
-    const steps = turn.steps.map(importedStep);
+    const answer = readChatAnswer(turn.answer);
+    const steps = turn.steps.map(readChatStep);
     if (answer === undefined || steps.includes(null) || new Set(steps.map((step) => step.id)).size !== steps.length) return null;
     seen.add(turn.id);
     const openSteps = Object.fromEntries(steps.flatMap(({ id }) => {
@@ -183,13 +209,15 @@ function normalizeChat(value) {
       ...fields(turn, { sentAt: "number", workOpen: "boolean", retryOf: "string" }),
       steps, answer, ...(Object.keys(openSteps).length ? { openSteps } : {}) });
   }
-  return { id: value.id, title: value.title, turns: turns.sort((left, right) => sentTime(left) - sentTime(right)) };
+  return { id: value.id, title: value.title, turns: turns.sort((left, right) => sentTime(left) - sentTime(right)),
+    ...(typeof value.originalId === "string" && value.originalId && { originalId: value.originalId }),
+    ...(value.archived === true && { archived: true }), ...(value.trashed === true && { trashed: true }) };
 }
 
 function chatContents(chat) {
   if (!chat) return null;
-  const turns = chat.turns.map(({ workOpen, openSteps, ...turn }) => turn);
-  return JSON.stringify({ ...chat, turns });
+  const { archived, trashed, originalId, turns, ...content } = chat;
+  return JSON.stringify({ ...content, id: originalId ?? chat.id, turns: turns.map(({ workOpen, openSteps, ...turn }) => turn) });
 }
 
 async function sha256(value) {
@@ -221,14 +249,15 @@ export async function importChatHistory(storage, json) {
   const added = [];
   const ids = [];
   for (const { chat, serialized, id } of records) {
-    const original = existing.get(chat.id);
+    const originalId = chat.originalId ?? chat.id;
+    const original = existing.get(originalId) ?? existing.get(chat.id);
     if (original && chatContents(normalizeChat(original)) === serialized) {
       ids.push(original.id);
       continue;
     }
     ids.push(id);
     if (existing.has(id)) continue;
-    const restored = { ...chat, id };
+    const restored = { ...chat, id, originalId };
     added.push(restored);
     existing.set(id, restored);
   }
@@ -290,6 +319,10 @@ function compactText(text) {
   return text.replace(/\s+/gu, " ").trim();
 }
 
+export function searchText(text) {
+  return compactText(text).toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
 function searchExcerpt(text, start, count) {
   const from = Math.max(0, start - 30);
   const to = Math.min(text.length, start + count + 55);
@@ -297,19 +330,19 @@ function searchExcerpt(text, start, count) {
 }
 
 export function searchChatHistory(chats, query) {
-  const needle = compactText(query).toLocaleLowerCase("ru");
+  const needle = searchText(query);
   return chats.flatMap((chat) => {
     const preview = previewChatAnswer(chat);
-    if (!needle || compactText(chat.title).toLocaleLowerCase("ru").includes(needle)) return [{ chat, preview }];
+    if (!needle || searchText(chat.title).includes(needle)) return [{ chat, preview }];
     for (let index = chat.turns.length - 1; index >= 0; index -= 1) {
       const turn = chat.turns[index];
       for (const candidate of [turn.question, answerSummary(turn.answer)]) {
         const text = compactText(candidate);
-        const start = text.toLocaleLowerCase("ru").indexOf(needle);
+        const start = searchText(text).indexOf(needle);
         if (start >= 0) return [{ chat, turnId: turn.id, preview: searchExcerpt(text, start, needle.length) }];
       }
     }
-    return preview.toLocaleLowerCase("ru").includes(needle) ? [{ chat, preview }] : [];
+    return searchText(preview).includes(needle) ? [{ chat, preview }] : [];
   });
 }
 
@@ -335,7 +368,7 @@ function contextTurn(turn, limits) {
 }
 
 function referencedTurns(question) {
-  const text = compactText(question).toLocaleLowerCase("ru").replaceAll("ё", "е");
+  const text = searchText(question);
   const ordinalPrefixes = ["перв", "втор", "трет", "четверт", "пят", "шест", "седьм", "восьм", "девят", "десят"];
   const turns = new Set();
   for (const [, digits] of text.matchAll(/(?<![\p{L}\p{N}_])(?:ответ|ход)(?:а|е|у|ом)?(?:\s*[№#]\s*|\s+(?:номер\s+)?)([1-9]\d*)(?![\p{L}\p{N}_])/gu)) {
@@ -375,7 +408,7 @@ export function previousLocalTurn(chat, includeEarlier, beforeTurnId, question =
 }
 
 export function editablePreview(turn) {
-  const preview = turn?.answer?.ok && importedWebResult(turn.answer.webResult);
+  const preview = turn?.answer?.ok && readWebResult(turn.answer.webResult);
   if (preview?.type === "html_card" && preview.html && preview.css) return preview;
   if (preview?.type === "site_preview" && preview.url) return preview;
   return undefined;
@@ -389,6 +422,14 @@ export function recentEditablePreview(chat, beforeTurnId, targetId) {
 
 export function storeChatTitle(storage, chatId, title) {
   storage.setItem(chatKey(chatId, "title"), JSON.stringify(title));
+}
+
+export function storeChatArchived(storage, chatId, archived) {
+  storage.setItem(chatKey(chatId, "archived"), JSON.stringify(archived));
+}
+
+export function storeChatTrashed(storage, chatId, trashed) {
+  storage.setItem(chatKey(chatId, "trashed"), JSON.stringify(trashed));
 }
 
 export function storeChatTurn(storage, chatId, turn) {

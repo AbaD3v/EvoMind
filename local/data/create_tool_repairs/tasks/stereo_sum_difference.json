@@ -1,0 +1,91 @@
+{
+  "family": "stereo_sum_difference",
+  "user": "Для стереозаписи передам объект с полем channels из двух целых отсчётов, левый и правый. Верни список из двух чисел в порядке [левый + правый, левый − правый]. Деление на два не требуется.",
+  "query": "сумма и разность стереоканалов",
+  "errors": [
+    "unquoted_type",
+    "unquoted_max_items",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "stereo_sum_difference",
+    "description": "Вычисляет сумму и разность отсчётов стереопары.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "channels"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source": "def run(arguments):\n    left, right = map(int, arguments['channels'])\n    return [left + right, left - right]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "channels": [
+          9,
+          4
+        ]
+      },
+      "expected": [
+        13,
+        5
+      ]
+    },
+    {
+      "arguments": {
+        "channels": [
+          -3,
+          3
+        ]
+      },
+      "expected": [
+        0,
+        -6
+      ]
+    },
+    {
+      "arguments": {
+        "channels": [
+          0,
+          0
+        ]
+      },
+      "expected": [
+        0,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "channels": [
+          2.0,
+          -7
+        ]
+      },
+      "expected": [
+        -5,
+        9
+      ]
+    }
+  ]
+}

@@ -17,7 +17,7 @@ export function widgetProgram(js) {
 }
 
 // This function is serialized into an opaque sandbox. Only the worker evaluates authored JavaScript.
-function mountWidgetPart(source, root, styles, errorBox, notify, publish) {
+function mountWidgetPart(source, root, styles, errorBox, notify, publish, probe) {
   const style = document.createElement("style");
   style.textContent = source.css;
   styles.append(style);
@@ -63,20 +63,29 @@ function mountWidgetPart(source, root, styles, errorBox, notify, publish) {
   let worker;
   let pending = 0;
   let timeout;
+  let lastAction;
+  let remaining;
+  const idle = [];
+  function notifyIdle() {
+    if (pending === 0) for (const resolve of idle.splice(0)) resolve();
+  }
   function fail(reason) {
     clearTimeout(timeout);
     worker?.terminate();
     worker = null;
+    pending = 0;
     root.inert = true;
     errorBox.hidden = false;
     errorBox.textContent = "Ошибка в блоке. " + reason;
-    notify("error");
+    notify("error", lastAction ? `Действие ${lastAction}. ${reason}` : reason);
+    notifyIdle();
   }
   function armTimeout() {
     timeout = setTimeout(() => fail("Обработчик не завершился вовремя."), 3000);
   }
   function dispatch(action, initial) {
     if (!worker || !action) return;
+    lastAction = action;
     const values = Object.create(null);
     for (const field of root.querySelectorAll("input[name], textarea[name], select[name]")) {
       if (field.type === "radio" && !field.checked) continue;
@@ -124,11 +133,22 @@ function mountWidgetPart(source, root, styles, errorBox, notify, publish) {
       try {
         render(data);
         if (initialized && !root.querySelector("[data-html], [data-bind]")) publish(data);
-        if (!initialized) notify("ready");
+        if (probe) {
+          if (!initialized) {
+            remaining = [...new Set([...root.querySelectorAll("[data-action]:not([disabled]):not([hidden])")]
+              .map((node) => node.dataset.action).filter((action) => action && action !== "init"))];
+            for (const field of root.querySelectorAll('input[type="number"][name]')) {
+              if (field.value === "") field.value = field.min || field.max || "1";
+            }
+          }
+          if (remaining.length) dispatch(remaining.shift());
+          else notify("ready");
+        } else if (!initialized) notify("ready");
         initialized = true;
       } catch (error) {
         fail(error.message);
       }
+      notifyIdle();
     };
     worker.onerror = (event) => fail(event.message || "Проверь JavaScript обработчика.");
     dispatch("init", initialBindings);
@@ -137,14 +157,47 @@ function mountWidgetPart(source, root, styles, errorBox, notify, publish) {
   } finally {
     URL.revokeObjectURL(url);
   }
-  return render;
+  return { render, whenIdle: () => pending ? new Promise((resolve) => idle.push(resolve)) : Promise.resolve() };
 }
 
-function runWidget(parts, mount) {
+function runWidget(parts, mount, probe, tests) {
   const surface = document.querySelector("main");
   const statuses = parts.map(() => "loading");
   const views = [];
+  const roots = [];
+  let testing = false;
+  let reported = false;
   const defaults = document.querySelector("style");
+  function report(status, reason) {
+    if (probe && reported) return;
+    reported = true;
+    parent.postMessage({ widgetStatus: status, widgetError: reason }, "*");
+  }
+  async function testValues() {
+    for (const test of tests) {
+      const inputs = roots.flatMap((root) => [...root.querySelectorAll("input[name], textarea[name]")]);
+      const input = inputs.find((node) => node.name === test.input);
+      if (!input) throw Error(`Для проверки не найдено поле ${test.input}.`);
+      input.value = "";
+      for (const character of test.value) {
+        input.value += character;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.all(views.map((view) => view.whenIdle()));
+      if (reported) return;
+      const values = roots.flatMap((root) => [...root.querySelectorAll("[data-bind]")]);
+      for (const expected of test.expected) {
+        const node = values.find((candidate) => candidate.dataset.bind === expected.binding);
+        const seen = String(node?.value ?? node?.textContent ?? "").trim();
+        const number = Number(seen.replace(/[\s%\p{Sc}]/gu, "").replace(",", "."));
+        if (!seen || !Number.isFinite(number) || Math.abs(number - expected.number) > 1e-7) {
+          throw Error(`После ввода ${test.value} в ${test.input} ожидается ${expected.binding} = ${expected.number}. ` +
+            `Получено ${seen || "пустое значение"}.`);
+        }
+      }
+    }
+    report("ready");
+  }
   for (const [index, source] of parts.entries()) {
     const host = document.createElement("section");
     surface.append(host);
@@ -152,24 +205,28 @@ function runWidget(parts, mount) {
     // Existing authored styles may target body. Give each part its own CSS scope, inputs and worker.
     const body = document.createElement("body");
     const root = document.createElement("main");
+    roots.push(root);
     const errorBox = document.createElement("p");
     errorBox.hidden = true;
     errorBox.setAttribute("role", "alert");
     shadow.append(defaults.cloneNode(true), body);
     body.append(root, errorBox);
-    const render = mount(source, root, shadow, errorBox, (status) => {
+    const view = mount(source, root, shadow, errorBox, (status, reason) => {
       statuses[index] = status;
-      if (status === "error" || statuses.every((item) => item === "ready")) {
-        parent.postMessage({ widgetStatus: status }, "*");
+      if (status === "error") report(status, reason);
+      else if (!testing && statuses.every((item) => item === "ready")) {
+        testing = true;
+        if (tests.length) void testValues().catch((error) => report("error", error.message));
+        else report("ready");
       }
     }, (state) => {
       // A new control may target an output already present in the same widget.
       const remaining = { ...state };
       for (let i = index - 1; i >= 0 && Object.keys(remaining).length; i--) {
-        for (const key of views[i](remaining, true)) delete remaining[key];
+        for (const key of views[i].render(remaining, true)) delete remaining[key];
       }
-    });
-    views.push(render);
+    }, probe && tests.length === 0);
+    views.push(view);
   }
   new ResizeObserver(() => parent.postMessage({ widgetHeight: document.body.offsetHeight }, "*")).observe(document.body);
 }
@@ -185,11 +242,14 @@ function widgetMessage(event) {
   const status = event.data?.widgetStatus;
   if (status === "ready" || status === "error") {
     frame.dataset.widgetStatus = status;
+    if (status === "error" && typeof event.data.widgetError === "string") {
+      frame.dataset.widgetError = event.data.widgetError.slice(0, 500);
+    }
     frame.dispatchEvent(new Event("widget-status", { bubbles: true }));
   }
 }
 
-export function widgetFrame(block) {
+export function widgetFrame(block, { probe = false, tests = [] } = {}) {
   window.addEventListener("message", widgetMessage);
   const frame = document.createElement("iframe");
   frame.className = "ui-widget-frame";
@@ -201,6 +261,7 @@ export function widgetFrame(block) {
   const nonce = crypto.randomUUID();
   const parts = [block, ...(block.extensions ?? [])].map(({ html, css, js }) => ({ html, css, program: widgetProgram(js) }));
   const payload = JSON.stringify(parts).replaceAll("<", "\\u003c");
+  const checks = JSON.stringify(tests).replaceAll("<", "\\u003c");
   frame.srcdoc = '<!doctype html><html lang="ru"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-' + nonce +
     '\'; worker-src blob:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
@@ -209,6 +270,27 @@ export function widgetFrame(block) {
     'overflow-wrap:anywhere}button,input,select,textarea{font:inherit;max-width:100%}[hidden]{display:none!important}' +
     '[role=alert]{color:#ffb4ae}#widget{display:grid;gap:8px}</style></head><body><main id="widget"></main>' +
     '<script nonce="' + nonce + '">(' + runWidget.toString() + ')(' + payload + ',' + mountWidgetPart.toString() +
-    ')</script></body></html>';
+    ',' + JSON.stringify(probe) + ',' + checks + ')</script></body></html>';
   return frame;
+}
+
+export async function checkWidgetSources(widgets) {
+  const staging = document.createElement("div");
+  staging.hidden = true;
+  try {
+    const checks = widgets.map(({ index, block, tests }) => new Promise((resolve) => {
+      const frame = widgetFrame(block, { probe: true, tests });
+      const timer = setTimeout(() => resolve({ index, reason: "Браузер не получил результат действий виджета вовремя." }), 12000);
+      frame.addEventListener("widget-status", () => {
+        clearTimeout(timer);
+        resolve(frame.dataset.widgetStatus === "ready" ? null
+          : { index, reason: frame.dataset.widgetError || "Ошибка JavaScript в виджете." });
+      }, { once: true });
+      staging.append(frame);
+    }));
+    document.body.append(staging);
+    return (await Promise.all(checks)).find(Boolean) ?? null;
+  } finally {
+    staging.remove();
+  }
 }

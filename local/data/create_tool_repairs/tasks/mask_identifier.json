@@ -1,0 +1,66 @@
+{
+  "family": "mask_identifier",
+  "user": "Скрывай символы идентификатора звёздочками, кроме последних keep символов. Сохраняй исходную длину строки.",
+  "query": "маскирование идентификатора с видимым суффиксом",
+  "errors": [
+    "single_quoted_name",
+    "invalid_source_escape",
+    "missing_colon"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "mask_identifier",
+    "description": "Скрывает начало строки, оставляя видимый суффикс.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "value",
+        "keep"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    value = arguments['value']\n    hidden = max(0, len(value) - int(arguments['keep']))\n    return '*' * hidden + value[hidden:]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "value": "12345",
+        "keep": 2
+      },
+      "expected": "***45"
+    },
+    {
+      "arguments": {
+        "value": "ab",
+        "keep": 0
+      },
+      "expected": "**"
+    },
+    {
+      "arguments": {
+        "value": "ab",
+        "keep": 7
+      },
+      "expected": "ab"
+    },
+    {
+      "arguments": {
+        "value": "",
+        "keep": 2
+      },
+      "expected": ""
+    }
+  ]
+}

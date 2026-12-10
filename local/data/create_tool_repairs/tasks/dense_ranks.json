@@ -1,0 +1,86 @@
+{
+  "family": "dense_ranks",
+  "user": "Присвой баллам плотные места по убыванию. Лучший получает 1, равные результаты получают одно место, следующее место идёт без пропусков. Верни места в исходном порядке.",
+  "query": "плотное ранжирование баллов",
+  "errors": [
+    "unquoted_type",
+    "literal_newline",
+    "trailing_comma"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "dense_ranks",
+    "description": "Присваивает плотные места по убыванию баллов.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "scores": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "scores"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "source": "def run(arguments):\n    scores = arguments['scores']\n    rank = {s: n + 1 for n, s in enumerate(sorted(set(scores), reverse=True))}\n    return [rank[s] for s in scores]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "scores": [
+          10,
+          7,
+          10,
+          3
+        ]
+      },
+      "expected": [
+        1,
+        2,
+        1,
+        3
+      ]
+    },
+    {
+      "arguments": {
+        "scores": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "scores": [
+          -4,
+          -1
+        ]
+      },
+      "expected": [
+        2,
+        1
+      ]
+    },
+    {
+      "arguments": {
+        "scores": [
+          2,
+          2
+        ]
+      },
+      "expected": [
+        1,
+        1
+      ]
+    }
+  ]
+}

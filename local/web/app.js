@@ -1,23 +1,30 @@
 import { completeHfLogin, readHfSession, signOutFromHf, startHfLogin } from "./hf-auth.mjs";
 import { renderHtmlCard } from "./card-preview.mjs";
-import { appearanceLabels, appearancePatch, applyAppearance } from "./appearance.mjs";
-import { BUILTIN_BUTTON_IDS, BUTTON_ACTIONS, BUTTON_PLACES, openWidgetDraft, uiEditScreen, uiCodeProposal } from "./ui-buttons.mjs";
+import { appearancePatch, applyAppearance } from "./appearance.mjs";
+import { BUILTIN_BUTTON_IDS, BUTTON_ACTIONS, HISTORY_FILTERS, openWidgetDraft, uiEditScreen, uiCodeProposal } from "./ui-buttons.mjs";
+import { element, lightIcon } from "./chat-dom.mjs";
 import { LAYOUT_SLOTS } from "./ui-layout.mjs";
-import { widgetFrame } from "./ui-widget.mjs";
+import { pendingUiAssembly, renderUiAssembly } from "./ui-preview.mjs";
+import { checkWidgetSources, widgetFrame } from "./ui-widget.mjs";
 import { readQuotaError, streamSpaceEvents } from "./space-events.mjs";
 import {
-  downloadLibraryBackup, listLocalTools, localUiButtons, readLocalTool, restoreLibraryBackup, resumeLocalEvents, runLocalTool,
+  downloadLibraryBackup, listLocalTools, localUiButtons, readLocalTool, reportUiCheck, restoreLibraryBackup, runLocalTool,
   saveLocalWorkflow, stopLocalRequest, streamLocalEvents,
 } from "./local-events.mjs";
 import { createChatDrafts } from "./chat-drafts.mjs";
+import { trashConfirmationContent } from "./chat-trash.mjs";
 import { guestEvents } from "./guest-chat.mjs";
 import {
   editablePreview, exportChatBackup, importChatHistory, isChatHistoryKey, loadChatHistory, previousLocalTurn,
-  recentEditablePreview, searchChatHistory, storeChatTitle, storeChatTurn, storeChatView, titleFromMessage, toolReferences,
+  readChatAnswer, readChatStep, recentEditablePreview, searchChatHistory, searchText, storeChatArchived,
+  storeChatTitle, storeChatTrashed, storeChatTurn, storeChatView,
+  titleFromMessage,
+  toolReferences,
 } from "./chat-history.mjs";
 
 const CLIENT_MODULE = "https://cdn.jsdelivr.net/npm/@gradio/client@2.8.0/dist/index.min.js";
 const LOCAL = document.querySelector('meta[name="evomind-local"]')?.content === "true";
+const TOOLS_ONLY = LOCAL && document.querySelector('meta[name="evomind-tools-only"]')?.content === "true";
 const GUEST = !LOCAL && document.querySelector('meta[name="evomind-guest"]')?.content === "true";
 const CAN_STOP = LOCAL && document.querySelector('meta[name="evomind-local-cancel"]')?.content === "true";
 const CAN_RESUME = LOCAL && document.querySelector('meta[name="evomind-local-chat-resume"]')?.content === "true";
@@ -29,11 +36,18 @@ const CAN_SAVE_WORKFLOW = GUEST || LOCAL && document.querySelector('meta[name="e
 const CAN_REFERENCE_EARLIER = GUEST || LOCAL && document.querySelector('meta[name="evomind-local-earlier-turns"]')?.content === "true";
 const CAN_EDIT_WORKSPACE = GUEST || LOCAL && document.querySelector('meta[name="evomind-local-editing"]')?.content === "true";
 const CAN_EDIT_UI_CODE = GUEST || CAN_EDIT_WORKSPACE && document.querySelector('meta[name="evomind-local-ui-code"]')?.content === "true";
+const CAN_TEST_UI = LOCAL && CAN_RESUME && CAN_EDIT_UI_CODE;
 const APPEARANCE_KEY = "evomind.appearance.v1";
 const DEFAULT_APPEARANCE = { accent: "blue", text_size: "normal", spacing: "normal", sidebar_width: "normal", chat_width: "normal" };
 const SPACE = document.querySelector('meta[name="evomind-space"]').content;
 const SPACE_PAGE = "https://huggingface.co/spaces/AbaD3v/MoonAI-8B_qlora_Qwen3";
 const MAX_CHAT_IMPORT_BYTES = 16 * 1024 * 1024;
+const HISTORY_VIEWS = {
+  main: { label: "Сохранённые чаты", search: "Поиск по чатам", empty: "Здесь появятся твои чаты" },
+  archive: { label: "Архив чатов", search: "Поиск по архиву", empty: "Архив пока пуст" },
+  trash: { label: "Корзина чатов", search: "Поиск в корзине", empty: "Корзина пуста" },
+};
+const UI_ASSEMBLY_TITLES = new Set(["Составляю и проверяю правку интерфейса", "Дорабатываю открытый блок"]);
 const TURN_STATUS = {
   connecting: "Готовлюсь к запуску…",
   waiting: "Жду запуска…",
@@ -49,11 +63,14 @@ const byId = (id) => document.getElementById(id);
 const thread = byId("thread");
 const conversation = byId("conversation");
 const question = byId("question");
+const questionPlaceholder = question.placeholder;
 const composer = byId("composer");
 const send = byId("send");
 const stopButton = byId("stop");
 const jump = byId("jump-latest");
 const chatMenu = byId("chat-menu");
+const sidebar = byId("sidebar");
+const sidebarToggle = byId("sidebar-toggle");
 const hfButton = byId("hf-account");
 const hfDialog = byId("hf-account-dialog");
 const hfLogout = byId("hf-logout");
@@ -69,7 +86,8 @@ const pendingRequestId = CAN_RESUME ? drafts.pendingRequestId() : null;
 
 let chats = readChats(pendingRequestId) ?? [];
 let active = selectedChat === NEW_CHAT_DRAFT ? newChat()
-  : chats.find((chat) => chat.id === selectedChat) ?? chats[0] ?? newChat();
+  : chats.find((chat) => chat.id === selectedChat) ?? chats.find((chat) => chatView(chat) === "main") ?? newChat();
+let historyView = chatView(active);
 let processing = null;
 let historyChanged = false;
 let historyWriteFailed = false;
@@ -82,6 +100,8 @@ let appearance = {};
 let lastAppearance = null;
 let appearancePreview = null;
 let uiState = { ...uiEditScreen(), revision: null, can_undo: false };
+let historyButton;
+let historyButtonIsPreview = false;
 let uiCodePreview = null;
 let savingUiCode = false;
 let guestUndo;
@@ -117,29 +137,17 @@ function readChats(resumeId) {
 function saveHistory(write, ...args) {
   try {
     write(localStorage, ...args);
+    return true;
   } catch (error) {
     historyWriteFailed = true;
     byId("history-warning").hidden = false;
     console.warn("EvoMind: не удалось сохранить историю.", error);
+    return false;
   }
 }
 
 function newChat() {
   return { id: crypto.randomUUID(), title: "Новый чат", turns: [] };
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function lightIcon(name) {
-  const icon = element("span", "icon");
-  icon.dataset.icon = name;
-  icon.setAttribute("aria-hidden", "true");
-  return icon;
 }
 
 function isThinking(step) {
@@ -187,14 +195,93 @@ function renderThinkingText(row, step) {
   if (follow) transcript.scrollTop = transcript.scrollHeight;
 }
 
+function chatView(chat) {
+  if (chat.trashed) return "trash";
+  return chat.archived ? "archive" : "main";
+}
+
+function setChatTrashed(chat, trashed) {
+  if (Boolean(chat.trashed) === trashed || !saveHistory(storeChatTrashed, chat.id, trashed)) return;
+  if (trashed) chat.trashed = true;
+  else delete chat.trashed;
+  if (chat === active) {
+    const next = trashed ? chats.find((entry) => chatView(entry) === historyView) ?? newChat() : chat;
+    selectChat(next);
+  } else renderHistory();
+  if (sidebar.offsetWidth) {
+    const next = byId("history").querySelector('.history-entry[aria-current="true"]')
+      ?? byId("history").querySelector(".history-entry") ?? byId("search");
+    next.focus({ preventScroll: true });
+  }
+}
+
+function askToTrashChat(chat, confirmation, preview) {
+  const dialog = element("dialog", "chat-trash-dialog");
+  const { panel, title, message, cancel, confirm } = trashConfirmationContent(confirmation, chat.title);
+  title.id = "trash-confirmation-title";
+  message.id = "trash-confirmation-message";
+  dialog.setAttribute("aria-labelledby", title.id);
+  dialog.setAttribute("aria-describedby", message.id);
+  dialog.append(panel);
+  cancel.autofocus = true;
+  cancel.onclick = () => dialog.close();
+  confirm.onclick = () => dialog.close("trash");
+  dialog.onclose = () => {
+    dialog.remove();
+    if (dialog.returnValue !== "trash" || preview) return;
+    const current = chats.find((entry) => entry.id === chat.id);
+    if (current) setChatTrashed(current, true);
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function historyCardAction(chat) {
+  if (!chat.trashed && !historyButton) return null;
+  const restoring = Boolean(chat.trashed);
+  const label = restoring ? "Восстановить чат" : historyButton.label;
+  const preview = !restoring && historyButtonIsPreview;
+  const confirmation = !restoring && historyButton.confirmation;
+  const action = element("button", "history-action");
+  action.type = "button";
+  action.dataset.chatId = chat.id;
+  action.dataset.chatAction = restoring ? "restore" : "trash";
+  action.disabled = preview && !confirmation;
+  action.toggleAttribute("data-preview", preview);
+  action.title = preview ? `${label} · Предпросмотр` : label;
+  action.setAttribute("aria-label", `${label} «${chat.title}»`);
+  action.append(lightIcon(restoring ? "arrow_forward" : "delete"));
+  action.onclick = () => {
+    if (confirmation) askToTrashChat(chat, confirmation, preview);
+    else if (!preview) setChatTrashed(chat, !restoring);
+  };
+  return action;
+}
+
+function syncHistoryFilters() {
+  const { overrides } = uiCodePreview?.screen ?? uiState;
+  for (const view of HISTORY_FILTERS) {
+    const filter = byId(`history-${view}`);
+    filter.hidden = overrides[filter.id]?.hidden === true || (historyView !== view && !chats.some((chat) => chatView(chat) === view));
+    filter.setAttribute("aria-pressed", String(historyView === view));
+  }
+}
+
 function renderHistory() {
   const history = byId("history");
   byId("export-chat-backup").hidden = !chats.length;
-  const query = byId("search").value.trim();
-  const focusedId = document.activeElement?.dataset?.chatId;
+  syncHistoryFilters();
+  const { label, search: searchLabel, empty } = HISTORY_VIEWS[historyView];
+  history.setAttribute("aria-label", label);
+  const search = byId("search");
+  search.placeholder = searchLabel;
+  search.setAttribute("aria-label", search.placeholder);
+  const query = search.value.trim();
+  const visible = chats.filter((chat) => chatView(chat) === historyView);
+  const { chatId: focusedId, chatAction: focusedAction } = document.activeElement?.dataset ?? {};
   const cards = document.createDocumentFragment();
   let focusedButton;
-  for (const { chat, preview, turnId } of searchChatHistory(chats, query)) {
+  for (const { chat, preview, turnId } of searchChatHistory(visible, query)) {
     const button = element("button", "history-entry");
     const content = element("span", "history-content");
     content.append(element("span", "history-label", chat.title));
@@ -218,11 +305,16 @@ function renderHistory() {
     if (preview) button.setAttribute("aria-description", [preview, formattedTime].filter(Boolean).join(" · "));
     button.setAttribute("aria-current", String(chat === active));
     button.onclick = () => selectChat(chat, turnId);
-    if (chat.id === focusedId) focusedButton = button;
-    cards.append(button);
+    const action = historyCardAction(chat);
+    if (chat.id === focusedId) focusedButton = focusedAction && action && !action.disabled ? action : button;
+    if (action) {
+      const row = element("div", "history-row");
+      row.append(button, action);
+      cards.append(row);
+    } else cards.append(button);
   }
   if (!cards.childNodes.length) {
-    cards.append(element("p", "history-empty", query ? "Ничего не найдено" : "Здесь появятся твои чаты"));
+    cards.append(element("p", "history-empty", query ? "Ничего не найдено" : empty));
   }
   history.replaceChildren(cards);
   focusedButton?.focus({ preventScroll: true });
@@ -231,7 +323,13 @@ function renderHistory() {
 function updateTitle() {
   const title = byId("chat-title");
   title.textContent = title.title = active.title;
-  byId("rename-chat").hidden = byId("export-chat").hidden = !active.turns.length;
+  const location = byId("chat-archived");
+  location.textContent = active.trashed ? "В корзине" : "В архиве";
+  location.hidden = chatView(active) === "main";
+  const archive = byId("archive-chat");
+  archive.textContent = active.archived ? "Вернуть из архива" : "Переместить в архив";
+  archive.hidden = byId("rename-chat").hidden = byId("export-chat").hidden = !active.turns.length;
+  if (active.trashed) archive.hidden = true;
   byId("empty").hidden = active.turns.length > 0;
   thread.hidden = !active.turns.length;
 }
@@ -260,7 +358,9 @@ function setTurnProgress(turn, state, label) {
 
 function updateTurnProgress(turn, step) {
   if (stopping === turn) return;
-  if (isThinking(step)) {
+  if (step.status === "running" && UI_ASSEMBLY_TITLES.has(step.title)) {
+    setTurnProgress(turn, "tools", "Готовлю правку интерфейса…");
+  } else if (isThinking(step)) {
     setTurnProgress(turn, step.status === "running" ? "thinking" : "solving");
   } else if (step.phase === "route" || step.title === "Разбираю запрос." || step.title === "Перевожу условие в формулу") {
     setTurnProgress(turn, "thinking");
@@ -308,7 +408,7 @@ function makeTurn(turn, chatId, number) {
   stack.append(status, panel);
   assistant.append(avatar, stack);
   row.append(bubble, assistant);
-  const view = { chatId, number, row, assistant, status, statusIcon, statusLabel, panel, work, count, steps, reply,
+  const view = { chatId, number, row, assistant, stack, status, statusIcon, statusLabel, panel, work, count, steps, reply,
     actions, stepRows: new Map() };
   views.set(turn.id, view);
   for (const step of turn.steps) renderStep(turn, step);
@@ -319,6 +419,12 @@ function makeTurn(turn, chatId, number) {
 
 function renderStep(turn, step) {
   const view = views.get(turn.id);
+  if (CAN_EDIT_UI_CODE && !turn.answer && step.status === "running" && UI_ASSEMBLY_TITLES.has(step.title) && !view.assembly) {
+    view.assembly = pendingUiAssembly();
+    view.stack.setAttribute("data-ui-assembly", "");
+    view.reply.append(view.assembly);
+    view.reply.hidden = false;
+  }
   let row = view.stepRows.get(step.id);
   const previousStatus = row?.dataset.status;
   const isGroup = step.group === true;
@@ -566,8 +672,11 @@ function resultClipboardText(raw) {
 }
 
 function renderAnswer(turn, { previewWidget = false } = {}) {
-  const { assistant, status, panel, reply, actions, work } = views.get(turn.id);
+  const view = views.get(turn.id);
+  const { assistant, stack, status, panel, reply, actions, work } = view;
   const { text, ok, presentation, guestQuota, webResult, cancelled } = turn.answer;
+  view.assembly?.remove();
+  view.assembly = null;
   const fencedCode = /\n{2}````python\n([\s\S]*?)\n````\s*$/;
   const match = text.match(fencedCode);
   const prefix = match ? text.slice(0, match.index).trimEnd() : text;
@@ -610,11 +719,11 @@ function renderAnswer(turn, { previewWidget = false } = {}) {
     links.append(link);
     reply.append(links);
   }
-  if (ok && CAN_EDIT_WORKSPACE && turn.answer.appearancePatch) {
-    reply.append(renderAppearanceProposal(turn.answer.appearancePatch));
-  }
+  const appearanceProposal = ok && CAN_EDIT_WORKSPACE && turn.answer.appearancePatch;
+  if (appearanceProposal) reply.append(renderAppearanceProposal(appearanceProposal, reply.isConnected));
   const uiProposal = CAN_EDIT_UI_CODE && ok && uiCodeProposal(turn.answer.uiCodeProposal);
-  if (uiProposal) reply.append(renderUiCodeProposal(uiProposal, previewWidget));
+  if (uiProposal) reply.append(renderUiCodeProposal(uiProposal, previewWidget, reply.isConnected));
+  stack.toggleAttribute("data-ui-assembly", Boolean(uiProposal || appearanceProposal));
   reply.dataset.ok = String(ok);
   assistant.dataset.complete = "true";
   if (!work.contains(document.activeElement)) work.open = shouldOpenWork(turn);
@@ -641,7 +750,7 @@ function renderAnswer(turn, { previewWidget = false } = {}) {
       const open = element("button", "copy", caption);
       open.type = "button";
       open.setAttribute("aria-label", `Открыть инструмент ${ref.name}${detail}, версия ${ref.version}`);
-      open.onclick = () => openLibrary(ref.tool_id, ref);
+      open.onclick = () => openLibrary(ref);
       actions.append(open);
     }
   }
@@ -701,10 +810,9 @@ function saveAppearance(current, previous) {
   }
 }
 
-function renderAppearanceProposal(patch) {
+function renderAppearanceProposal(patch, animate) {
   const proposal = element("div", "appearance-proposal");
-  const list = element("ul", "appearance-changes");
-  for (const label of appearanceLabels(patch)) list.append(element("li", "", label));
+  const assembly = renderUiAssembly({ changes: [{ op: "appearance", patch }] }, uiState, animate);
   const controls = element("div", "appearance-controls");
   const preview = element("button", "small-button", "Предпросмотр");
   preview.type = "button";
@@ -734,7 +842,7 @@ function renderAppearanceProposal(patch) {
     status.textContent = saved ? "Оформление применено." : "Оформление применено. Браузер не сохранил настройки.";
   };
   controls.append(preview, apply);
-  proposal.append(list, controls, status);
+  proposal.append(assembly, controls, status);
   return proposal;
 }
 
@@ -747,8 +855,10 @@ function makeUiButton(button, isPreview) {
     : element("button", "small-button", button.label);
   control.type = "button";
   control.classList.add("ui-button");
-  if (button.icon && button.action !== "copy_answer") {
-    control.replaceChildren(lightIcon(button.icon), element("span", "ui-button-label", button.label));
+  if (button.action === "copy_answer") control.lastElementChild.classList.add("ui-button-label");
+  else {
+    control.replaceChildren(element("span", "ui-button-label", button.label));
+    if (button.icon) control.prepend(lightIcon(button.icon));
   }
   const description = BUTTON_ACTIONS[button.action];
   control.title = isPreview ? `${description} · Предпросмотр` : description;
@@ -781,11 +891,12 @@ function renderBuiltinButtons(overrides, replacesLibrary) {
     icon.dataset.icon = iconName ?? "";
     icon.hidden = !iconName;
     if (wrapper) wrapper.hidden = !iconName;
-    button.hidden = patch.hidden ?? (id === "open-library" && replacesLibrary);
+    if (!button.classList.contains("history-filter")) button.hidden = patch.hidden ?? (id === "open-library" && replacesLibrary);
     const editing = uiCodePreview?.screen && (id in overrides || id in uiState.overrides) &&
       JSON.stringify(overrides[id]) !== JSON.stringify(uiState.overrides[id]);
     button.toggleAttribute("data-ui-preview", Boolean(editing));
   }
+  syncHistoryFilters();
 }
 
 function renderLayoutBlock(block) {
@@ -847,6 +958,15 @@ function renderUiButtons() {
   if (!appearancePreview) applyAppearance(document.documentElement, { ...appearance, ...appearancePatch(screen.appearance) });
   renderUiLayout(screen.layout);
   const preview = uiCodePreview?.proposal.button;
+  const isPreview = (button) => button === preview || Boolean(uiCodePreview?.screen &&
+    !uiState.buttons.some((saved) => JSON.stringify(saved) === JSON.stringify(button)));
+  const nextHistoryButton = preview?.placement === "history" ? preview : screen.buttons.find((button) => button.placement === "history");
+  const historyPreview = Boolean(nextHistoryButton && isPreview(nextHistoryButton));
+  if (historyButton !== nextHistoryButton || historyButtonIsPreview !== historyPreview) {
+    historyButton = nextHistoryButton;
+    historyButtonIsPreview = historyPreview;
+    renderHistory();
+  }
   const replacesLibrary = preview?.replaces === "open-library";
   const installed = replacesLibrary ? screen.buttons.filter((button) => (
     button.label !== preview.label || button.placement !== preview.placement || button.action !== preview.action
@@ -857,8 +977,7 @@ function renderUiButtons() {
   if (answerActions && uiAnswerButtons.parentElement !== answerActions) answerActions.append(uiAnswerButtons);
   else if (!answerActions) uiAnswerButtons.remove();
   for (const [placement, target] of Object.entries(targets)) {
-    const buttons = installed.filter((button) => button.placement === placement).map((button) => makeUiButton(button,
-      Boolean(uiCodePreview?.screen && !uiState.buttons.some((saved) => JSON.stringify(saved) === JSON.stringify(button)))));
+    const buttons = installed.filter((button) => button.placement === placement).map((button) => makeUiButton(button, isPreview(button)));
     if (preview?.placement === placement) buttons.push(makeUiButton(preview, true));
     target.replaceChildren(...buttons);
     target.hidden = buttons.length === 0;
@@ -869,7 +988,7 @@ function closeUiCodePreview({ render = true } = {}) {
   if (!uiCodePreview) return;
   const { toggle, apply, proposal, status } = uiCodePreview;
   apply.disabled = true;
-  toggle.textContent = proposal.changes ? "Предпросмотр правки" : "Опробовать кнопку";
+  toggle.textContent = proposal.changes ? "Показать в интерфейсе" : "Опробовать кнопку";
   toggle.setAttribute("aria-pressed", "false");
   status.textContent = "Предпросмотр закрыт.";
   uiCodePreview = null;
@@ -896,17 +1015,43 @@ function loadUiState(state) {
   renderUiButtons();
 }
 
-function renderUiCodeProposal(proposal, previewWidget) {
+function appendDiffLines(code, patch) {
+  if (patch.length > 75000) {
+    code.textContent = patch;
+    return;
+  }
+  const lines = document.createDocumentFragment();
+  for (const line of patch.split(/(?<=\n)/)) {
+    const style = /^(---|\+\+\+|@@)/u.test(line) ? "diff-meta"
+      : line.startsWith("+") ? "diff-added" : line.startsWith("-") ? "diff-removed" : "";
+    lines.append(style ? element("span", style, line) : document.createTextNode(line));
+  }
+  code.append(lines);
+}
+
+function renderUiCodeProposal(proposal, previewWidget, animate) {
   const section = element("div", "ui-code-proposal");
-  const detail = proposal.changes ? element("ul", "appearance-changes")
-    : element("p", "appearance-status", proposal.button.replaces === "open-library"
-    ? `«${proposal.button.label}» заменит «Инструменты» и получит её иконку.`
-    : `«${proposal.button.label}» · ${BUTTON_PLACES[proposal.button.placement]} · ${BUTTON_ACTIONS[proposal.button.action]}`);
-  for (const line of proposal.summary ?? []) detail.append(element("li", "", line));
+  const assembly = renderUiAssembly(proposal, uiState, animate);
   const diff = element("details", "ui-code-diff");
   const code = element("pre", "");
-  code.append(element("code", "", proposal.diff));
-  diff.append(element("summary", "", proposal.file), code);
+  const diffBody = element("code");
+  code.append(diffBody);
+  diff.ontoggle = () => {
+    if (!diff.open) return;
+    appendDiffLines(diffBody, proposal.diff);
+    diff.ontoggle = null;
+  };
+  const diffTitle = element("summary");
+  const codeIcon = element("span", "preview-code-icon", "</>");
+  codeIcon.setAttribute("aria-hidden", "true");
+  diffTitle.append(codeIcon, element("span", "", "Изменения кода"));
+  diff.append(diffTitle, element("p", "preview-filename", proposal.file));
+  if (proposal.summary?.length) {
+    const changes = element("ul", "appearance-changes");
+    for (const line of proposal.summary) changes.append(element("li", "", line));
+    diff.append(changes);
+  }
+  diff.append(code);
   const sources = [];
   for (const edit of proposal.changes ?? []) {
     if (edit.block?.type !== "widget") continue;
@@ -923,7 +1068,7 @@ function renderUiCodeProposal(proposal, previewWidget) {
     sources.push(details);
   }
   const controls = element("div", "appearance-controls");
-  const preview = element("button", "small-button", proposal.changes ? "Предпросмотр правки" : "Опробовать кнопку");
+  const preview = element("button", "small-button", proposal.changes ? "Показать в интерфейсе" : "Опробовать кнопку");
   const apply = element("button", "small-button primary", GUEST ? "Применить для всех" : "Применить к коду");
   const status = element("p", "appearance-status");
   status.setAttribute("role", "status");
@@ -995,17 +1140,16 @@ function renderUiCodeProposal(proposal, previewWidget) {
     }
   };
   controls.append(preview, apply);
-  if (sources.length && proposal.summary?.length) {
-    section.append(element("p", "appearance-status", "Изменения относительно сохранённого интерфейса"));
-  }
-  section.append(detail, ...sources, diff, controls, status);
+  section.append(assembly, controls, status, diff, ...sources);
   if (previewWidget && sources.length) queueMicrotask(() => { if (preview.isConnected) preview.click(); });
   return section;
 }
 
 function setSidebar(open) {
-  byId("sidebar").classList.toggle("open", open);
-  byId("sidebar-toggle").setAttribute("aria-expanded", String(open));
+  const returnFocus = !open && sidebar.classList.contains("open") && sidebar.contains(document.activeElement);
+  sidebar.classList.toggle("open", open);
+  sidebarToggle.setAttribute("aria-expanded", String(open));
+  if (returnFocus && sidebarToggle.offsetWidth) sidebarToggle.focus({ preventScroll: true });
 }
 
 function renderActiveChat() {
@@ -1026,6 +1170,7 @@ function selectChat(chat, turnId) {
   clearAppearancePreview();
   closeUiCodePreview();
   active = chat;
+  historyView = chatView(chat);
   const draftId = chatDraftId(chat);
   drafts.selectChat(draftId);
   question.value = drafts.draftFor(draftId);
@@ -1052,6 +1197,7 @@ function refreshChatHistory() {
     const position = conversation.scrollTop;
     active = updated;
     renderActiveChat();
+    syncComposer();
     conversation.scrollTop = follow ? conversation.scrollHeight : position;
     syncJump();
   }
@@ -1088,12 +1234,16 @@ function showLatestAnswer(turn, previewWidget) {
 
 function syncComposer() {
   const busy = Boolean(processing);
-  send.disabled = hfLoading || busy || !question.value.trim();
+  const trashed = Boolean(active.trashed);
+  question.readOnly = trashed;
+  question.placeholder = trashed ? "Восстанови чат, чтобы продолжить" : questionPlaceholder;
+  send.disabled = hfLoading || busy || trashed || !question.value.trim();
   send.hidden = CAN_STOP && busy;
   stopButton.hidden = !send.hidden;
   stopButton.disabled = !localRequestStarted || Boolean(stopping);
   composer.dataset.busy = String(busy);
-  for (const button of thread.querySelectorAll("[data-retry], [data-edit-request]")) button.disabled = hfLoading || busy;
+  byId("improve-interface").disabled = hfLoading || busy || trashed;
+  for (const button of thread.querySelectorAll("[data-retry], [data-edit-request]")) button.disabled = hfLoading || busy || trashed;
 }
 
 function connect(token) {
@@ -1187,7 +1337,8 @@ function quotaAnswer(message, authenticated) {
   return { text, ok: false, guestQuota: !authenticated };
 }
 
-async function sendMessage(message, { preserveDraft = false, retryOf, previewOf } = {}) {
+async function sendMessage(message, { preserveDraft = false, retryOf, previewOf, improveUi = false } = {}) {
+  if (active.trashed) return;
   if (hfSession && hfSession.expiresAt <= Date.now()) {
     clearHfSession();
     showHfDialog("Срок входа истёк. Войди заново, чтобы использовать личную квоту.");
@@ -1201,6 +1352,8 @@ async function sendMessage(message, { preserveDraft = false, retryOf, previewOf 
   const workspace = CAN_EDIT_WORKSPACE ? {
     appearance: { ...DEFAULT_APPEARANCE, ...appearance, ...appearancePatch(uiState.appearance) },
     ...(CAN_EDIT_UI_CODE && { ui_editor: true }),
+    ...(CAN_TEST_UI && { ui_checks: true }),
+    ...(improveUi && { ui_auto: true }),
     ...(widgetDraft && { widget_preview: widgetDraft }),
     ...(preview && { preview, revise_preview: previewOf !== undefined }),
   } : undefined;
@@ -1237,8 +1390,16 @@ async function runTurn(chat, turn, { previousTurn, workspace, resume = false } =
   try {
     let retryLabel;
     let job;
+    let replaying = false;
+    const widgetChecks = new Set();
     if (LOCAL) {
-      job = resume ? resumeLocalEvents(turn.id) : streamLocalEvents(message, turn.id, previousTurn, workspace);
+      job = streamLocalEvents(message, turn.id, previousTurn, workspace, {
+        resume,
+        onReconnect: CAN_RESUME ? () => {
+          replaying = true;
+          if (stopping !== turn) setTurnProgress(turn, "connecting", "Восстанавливаю связь с EvoMind…");
+        } : undefined,
+      });
     } else if (GUEST) {
       job = guestEvents(message, previousTurn, workspace);
     } else {
@@ -1253,6 +1414,7 @@ async function runTurn(chat, turn, { previousTurn, workspace, resume = false } =
     }
     for await (const event of job) {
       if (event.type === "status") {
+        if (event.stage === "stopping_previous") setTurnProgress(turn, "waiting", "Жду освобождения модели…");
         if (event.stage === "pending" && !turn.steps.length) {
           const queueLabel = event.position > 0 ? `В очереди · ${event.position + 1}` : undefined;
           setTurnProgress(turn, "waiting", retryLabel ?? queueLabel);
@@ -1263,39 +1425,69 @@ async function runTurn(chat, turn, { previousTurn, workspace, resume = false } =
         continue;
       }
       if (event.type !== "data") continue;
+      if (replaying) {
+        // Replay includes frames already shown. Rebuild the trace after the first replayed frame arrives.
+        replaying = false;
+        turn.steps = [];
+        const view = views.get(turn.id);
+        if (view) {
+          view.stepRows.clear();
+          view.steps.replaceChildren();
+          view.work.hidden = true;
+          view.panel.hidden = true;
+        }
+      }
       if (CAN_STOP && !localRequestStarted) {
         localRequestStarted = true;
         syncComposer();
       }
       const raw = event.data[0];
-      const update = typeof raw === "string" ? JSON.parse(raw) : raw;
-      if (update.type === "answer") {
-        turn.answer = { text: update.text, ok: update.ok };
-        if (update.cancelled) turn.answer.cancelled = true;
-        if (typeof update.numeric_result === "string") turn.answer.numericResult = update.numeric_result;
-        if (typeof update.result_json === "string") turn.answer.resultJson = update.result_json;
-        if (typeof update.workflow_draft === "string") turn.answer.workflowDraft = update.workflow_draft;
-        const refs = toolReferences(update.tool_refs);
-        if (refs.length) turn.answer.toolRefs = refs;
-        if (typeof update.presentation?.lead === "string") turn.answer.presentation = update.presentation;
-        if (update.web_result) turn.answer.webResult = update.web_result;
-        const patch = appearancePatch(update.appearance_patch);
-        if (Object.keys(patch).length) turn.answer.appearancePatch = patch;
-        const code = uiCodeProposal(update.ui_code_proposal);
-        if (code) turn.answer.uiCodeProposal = code;
+      const frame = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (CAN_TEST_UI && frame?.type === "ui_check" && !widgetChecks.has(frame.number) && stopping !== turn) {
+        setTurnProgress(turn, "solving", "Проверяю запуск и действия виджета…");
+        const failure = await checkWidgetSources(frame.widgets);
+        if (stopping !== turn) {
+          await reportUiCheck(turn.id, frame.number, failure);
+          widgetChecks.add(frame.number);
+        }
+        continue;
+      }
+      if (frame?.type === "ui_repair" && stopping !== turn) {
+        setTurnProgress(turn, "solving", "Исправляю ошибку, найденную в браузере…");
+        continue;
+      }
+      if (frame?.type === "answer") {
+        const answer = readChatAnswer({
+          text: frame.text, ok: frame.ok, cancelled: frame.cancelled, numericResult: frame.numeric_result,
+          resultJson: frame.result_json, workflowDraft: frame.workflow_draft, toolRefs: frame.tool_refs,
+          presentation: frame.presentation, webResult: frame.web_result, appearancePatch: frame.appearance_patch,
+          uiCodeProposal: frame.ui_code_proposal,
+        });
+        if (!answer) {
+          const error = new Error("Сервер вернул ответ в неподдерживаемом формате.");
+          error.status = 422;
+          throw error;
+        }
+        if (LOCAL && frame.ui_applied) {
+          clearAppearancePreview();
+          closeUiCodePreview();
+          await refreshSharedUi();
+        }
+        turn.answer = answer;
         break;
       }
-      if (update.type === "thinking") {
-        const step = turn.steps.find((entry) => entry.id === update.id);
+      if (frame?.type === "thinking" && typeof frame.delta === "string") {
+        const step = turn.steps.find((entry) => entry.id === frame.id);
         if (!step?.streams_text) continue;
-        step.thinkingText = (step.thinkingText ?? "") + update.delta;
+        step.thinkingText = (step.thinkingText ?? "") + frame.delta;
         if (active === chat) {
           const row = views.get(turn.id).stepRows.get(step.id);
           scrollWithUpdate(() => renderThinkingText(row, step));
         }
         continue;
       }
-      if (update.type !== "step") continue;
+      const update = frame?.type === "step" ? readChatStep(frame) : null;
+      if (!update) continue;
       const position = turn.steps.findIndex((step) => step.id === update.id);
       const previous = turn.steps[position];
       if (previous && isThinking(previous)) {
@@ -1425,8 +1617,31 @@ byId("new-chat").onclick = () => {
   selectChat(newChat());
   question.focus();
 };
+byId("improve-interface").hidden = !CAN_TEST_UI || TOOLS_ONLY;
+byId("improve-interface").onclick = () => {
+  if (!CAN_TEST_UI || TOOLS_ONLY || processing) return;
+  chatMenu.open = false;
+  void sendMessage("Самостоятельно улучши интерфейс EvoMind.", { preserveDraft: true, improveUi: true });
+};
 byId("search").oninput = renderHistory;
-byId("sidebar-toggle").onclick = () => setSidebar(!byId("sidebar").classList.contains("open"));
+for (const view of HISTORY_FILTERS) {
+  const filter = byId(`history-${view}`);
+  filter.onclick = () => {
+    historyView = historyView === view ? "main" : view;
+    renderHistory();
+    if (filter.hidden) byId("search").focus();
+  };
+}
+sidebarToggle.onclick = () => {
+  const open = !sidebar.classList.contains("open");
+  setSidebar(open);
+  if (open) byId("new-chat").focus({ preventScroll: true });
+};
+sidebar.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !sidebar.classList.contains("open") || !sidebarToggle.offsetWidth) return;
+  event.preventDefault();
+  setSidebar(false);
+});
 byId("undo-appearance").hidden = !CAN_EDIT_WORKSPACE || lastAppearance === null;
 byId("undo-appearance").onclick = () => {
   if (lastAppearance !== null) saveAppearance(lastAppearance, null);
@@ -1475,9 +1690,14 @@ window.addEventListener("pageshow", (event) => {
   syncHfButton();
   syncComposer();
 });
+byId("tools-only-note").hidden = !TOOLS_ONLY;
+byId("example-interface").hidden = !CAN_EDIT_UI_CODE || TOOLS_ONLY;
 for (const example of document.querySelectorAll("[data-example]")) {
+  const label = example.querySelector(".example-label");
+  if (TOOLS_ONLY && example.dataset.toolsOnlyLabel) label.textContent = example.dataset.toolsOnlyLabel;
   example.onclick = () => {
-    question.value = example.dataset.prompt ?? example.querySelector(".example-label").textContent;
+    const prompt = TOOLS_ONLY ? example.dataset.toolsOnlyPrompt : example.dataset.prompt;
+    question.value = prompt ?? label.textContent;
     rememberDraft();
     syncComposer();
     question.focus();
@@ -1487,7 +1707,9 @@ for (const example of document.querySelectorAll("[data-example]")) {
 const library = byId("library");
 const libraryContent = byId("library-content");
 const librarySearch = byId("library-search");
+const librarySearchWrap = librarySearch.closest(".library-search-wrap");
 const libraryWarning = byId("library-warning");
+const libraryActions = byId("library-actions");
 const libraryBackup = byId("library-backup");
 const libraryRestore = byId("library-restore");
 const backupFile = byId("library-backup-file");
@@ -1496,7 +1718,7 @@ let libraryTools = [];
 let libraryCards = new WeakMap();
 let libraryLoad = 0;
 
-byId("library-actions").hidden = !CAN_BACK_UP_TOOLS && !CAN_RESTORE_TOOLS;
+libraryActions.hidden = !CAN_BACK_UP_TOOLS && !CAN_RESTORE_TOOLS;
 libraryBackup.hidden = !CAN_BACK_UP_TOOLS;
 libraryRestore.hidden = !CAN_RESTORE_TOOLS;
 libraryBackup.onclick = async () => {
@@ -1592,7 +1814,7 @@ function scalarFields(tool, example) {
   const fields = parameters.map(([key, field]) => {
     const type = field.type;
     const title = typeof field.title === "string" ? field.title.trim() : "";
-    const name = (tool.builtin ? nativeLabels[key] : title)
+    const name = title || (tool.builtin && nativeLabels[key])
       || (parameters.length === 1 ? `${labels[type]} (${key})` : key);
     const label = element("label");
     const container = element("div", type === "string" ? "library-argument library-text-argument" : "library-argument");
@@ -1882,50 +2104,82 @@ function renderToolDetails(body, tool, argumentsJson) {
   if (!body.childElementCount) body.textContent = "Схемы и код этой версии недоступны.";
 }
 
-function toolCard(tool, reference) {
+function toolCard(tool, { expanded = false, argumentsJson } = {}) {
   const card = element(CAN_INSPECT_TOOLS ? "details" : "article", "library-card");
   const heading = element("div");
-  heading.append(element("strong", "", tool.name), element("small", "", `${tool.tool_id} · v${tool.version}`),
-    element("p", "", tool.description));
+  const name = element("strong", "", tool.name);
+  const identity = element("small", "", `${tool.tool_id} · v${tool.version}`);
+  const description = element("p", "", tool.description);
+  heading.append(name, identity, description);
   if (!CAN_INSPECT_TOOLS) {
     card.append(heading);
     return card;
   }
   const summary = element("summary");
   summary.append(heading, lightIcon("chevron_right"));
+  const picker = element("label", "library-version");
+  const versions = element("select");
+  picker.append(element("span", "", "Версия"), versions);
+  picker.hidden = true;
+  const status = element("p", "library-tool-status");
+  status.setAttribute("role", "status");
   const body = element("div", "library-tool-details");
-  body.setAttribute("aria-live", "polite");
-  card.append(summary, body);
+  card.append(summary, picker, status, body);
   let loading = false;
-  let loaded = false;
-  card.ontoggle = async () => {
-    if (!card.open || loading || loaded) return;
+  let current = null;
+
+  function show(detail) {
+    current = detail.version;
+    name.textContent = detail.name;
+    identity.textContent = `${detail.tool_id} · v${detail.version}`;
+    description.textContent = detail.description;
+    picker.hidden = !Array.isArray(detail.versions) || detail.versions.length < 2;
+    if (!picker.hidden) {
+      versions.replaceChildren(...detail.versions.map((version) => {
+        const option = element("option", "", `v${version}`);
+        option.value = String(version);
+        return option;
+      }));
+      versions.value = String(current);
+    }
+    renderToolDetails(body, { ...detail, builtin: tool.builtin ?? detail.builtin },
+      current === tool.version ? argumentsJson : undefined);
+  }
+
+  async function load(version) {
     loading = true;
-    body.textContent = "Загружаю инструмент…";
+    versions.disabled = body.inert = true;
+    status.textContent = "Загружаю инструмент…";
     try {
-      const detail = await readLocalTool(tool.tool_id, tool.version);
-      renderToolDetails(body, { ...detail, builtin: tool.builtin }, reference?.arguments_json);
-      loaded = true;
+      const detail = await readLocalTool(tool.tool_id, version);
+      show(detail);
+      status.textContent = "";
     } catch (error) {
-      body.textContent = error.message;
+      versions.value = current === null ? "" : String(current);
+      status.textContent = error.message;
     } finally {
+      versions.disabled = body.inert = false;
       loading = false;
     }
+  }
+
+  versions.onchange = () => load(Number(versions.value));
+  card.ontoggle = () => {
+    if (card.open && !loading && current === null) load(tool.version);
   };
-  card.open = Boolean(reference);
+  if (expanded) show(tool);
+  card.open = expanded;
   return card;
 }
 
-function renderLibrary(reference) {
-  const terms = librarySearch.value.toLocaleLowerCase("ru").trim().split(/\s+/u).filter(Boolean);
+function renderLibrary() {
+  const terms = searchText(librarySearch.value).split(" ").filter(Boolean);
   const visible = libraryTools.filter((tool) => {
-    if (reference) return tool.tool_id === reference.tool_id && tool.version === reference.version;
-    const text = `${tool.name} ${tool.tool_id} ${tool.description}`.toLocaleLowerCase("ru");
+    const text = searchText(`${tool.name} ${tool.tool_id} v${tool.version} ${tool.description}`);
     return terms.every((term) => text.includes(term));
   });
   if (!visible.length) {
-    if (reference) libraryContent.textContent = `Версия ${reference.version} инструмента «${reference.name}» недоступна.`;
-    else libraryContent.textContent = libraryTools.length ? "Инструменты не найдены." : "В библиотеке пока нет инструментов.";
+    libraryContent.textContent = libraryTools.length ? "Инструменты не найдены." : "В библиотеке пока нет инструментов.";
     return;
   }
   if (!CAN_INSPECT_TOOLS) {
@@ -1940,7 +2194,7 @@ function renderLibrary(reference) {
     for (const tool of tools) {
       let card = libraryCards.get(tool);
       if (!card) {
-        card = toolCard(tool, reference);
+        card = toolCard(tool);
         libraryCards.set(tool, card);
       }
       cards.append(card);
@@ -1949,8 +2203,10 @@ function renderLibrary(reference) {
   libraryContent.replaceChildren(cards);
 }
 
-async function loadLibrary(reference) {
+async function loadLibrary() {
   const load = ++libraryLoad;
+  librarySearchWrap.hidden = false;
+  libraryActions.hidden = !CAN_BACK_UP_TOOLS && !CAN_RESTORE_TOOLS;
   librarySearch.disabled = true;
   libraryWarning.hidden = true;
   libraryContent.textContent = "Загружаю библиотеку…";
@@ -1966,19 +2222,41 @@ async function loadLibrary(reference) {
       libraryWarning.textContent = `Записей библиотеки с ошибкой чтения — ${unreadable}.`;
       libraryWarning.hidden = false;
     }
-    renderLibrary(reference);
+    renderLibrary();
   } catch {
     if (load !== libraryLoad || !library.open) return;
-    libraryContent.textContent = LOCAL || GUEST ? "Не удалось загрузить библиотеку с домашнего сервера."
-      : "Не удалось загрузить библиотеку. Проверь состояние Space.";
+    libraryContent.textContent = LOCAL ? "Не удалось загрузить локальную библиотеку."
+      : GUEST ? "Не удалось загрузить библиотеку с домашнего сервера."
+        : "Не удалось загрузить библиотеку. Проверь состояние Space.";
+  }
+}
+
+async function loadLinkedTool(reference) {
+  const load = ++libraryLoad;
+  librarySearchWrap.hidden = libraryActions.hidden = libraryWarning.hidden = true;
+  const browse = element("button", "small-button library-browse", "Вся библиотека");
+  browse.type = "button";
+  browse.onclick = async () => {
+    await loadLibrary();
+    if (library.open && !librarySearch.disabled && !librarySearchWrap.hidden) librarySearch.focus();
+  };
+  const status = element("p", "", "Загружаю инструмент…");
+  libraryContent.replaceChildren(browse, status);
+  try {
+    const tool = await readLocalTool(reference.tool_id, reference.version);
+    if (load !== libraryLoad || !library.open) return;
+    status.replaceWith(toolCard(tool, { expanded: true, argumentsJson: reference.arguments_json }));
+  } catch (error) {
+    if (load === libraryLoad && library.open) status.textContent = error.message;
   }
 }
 
 librarySearch.oninput = () => renderLibrary();
-function openLibrary(query = "", reference) {
-  librarySearch.value = query;
+function openLibrary(reference) {
+  librarySearch.value = "";
   library.showModal();
-  loadLibrary(reference);
+  if (reference) loadLinkedTool(reference);
+  else loadLibrary();
 }
 byId("open-library").onclick = () => openLibrary();
 
@@ -2010,7 +2288,7 @@ byId("workflow-form").onsubmit = async (event) => {
   try {
     const tool = await saveLocalWorkflow(name, workflowDraft);
     workflowDialog.close();
-    openLibrary(tool.tool_id, tool);
+    openLibrary(tool);
   } catch (error) {
     workflowSaveStatus.textContent = error.message;
   } finally {
@@ -2024,7 +2302,7 @@ const editRequestSend = byId("edit-request-send");
 let editedRequest = null;
 
 function openRequestEditor(turn, revise = false) {
-  if (processing || hfLoading) return;
+  if (processing || hfLoading || active.trashed) return;
   editedRequest = { turn, revise };
   byId("edit-request-title").textContent = revise ? "Доработать карточку" : "Изменить запрос";
   editRequestValue.placeholder = revise ? "Например, сократи текст и сделай рамку красной" : "";
@@ -2051,6 +2329,16 @@ byId("edit-request-form").onsubmit = (event) => {
 
 const rename = byId("rename-dialog");
 const renameValue = byId("rename-value");
+byId("archive-chat").onclick = () => {
+  const archived = !active.archived;
+  chatMenu.open = false;
+  chatMenu.querySelector("summary").focus();
+  if (!active.turns.length || !saveHistory(storeChatArchived, active.id, archived)) return;
+  if (archived) active.archived = true;
+  else delete active.archived;
+  updateTitle();
+  renderHistory();
+};
 byId("rename-chat").onclick = () => {
   chatMenu.open = false;
   renameValue.value = active.title;

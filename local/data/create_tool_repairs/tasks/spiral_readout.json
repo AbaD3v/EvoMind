@@ -1,0 +1,121 @@
+{
+  "family": "spiral_readout",
+  "user": "Прочти прямоугольную таблицу по спирали от верхнего левого угла вправо и далее по часовой стрелке. Для строк разной длины верни null.",
+  "query": "спиральный обход таблицы",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "spiral_readout",
+    "description": "Перечисляет значения прямоугольной таблицы по спирали.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    rows = arguments['rows']\n    if rows and any(len(row) != len(rows[0]) for row in rows):\n        return None\n    out = []\n    while rows and rows[0]:\n        out.extend(rows[0])\n        rows = [list(col) for col in zip(*rows[1:])][::-1]\n    return out"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "rows": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6
+          ],
+          [
+            7,
+            8,
+            9
+          ]
+        ]
+      },
+      "expected": [
+        1,
+        2,
+        3,
+        6,
+        9,
+        8,
+        7,
+        4,
+        5
+      ]
+    },
+    {
+      "arguments": {
+        "rows": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "rows": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "expected": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "arguments": {
+        "rows": [
+          [
+            1,
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "expected": null
+    }
+  ]
+}

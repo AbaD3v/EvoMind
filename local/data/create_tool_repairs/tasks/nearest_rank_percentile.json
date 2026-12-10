@@ -1,0 +1,90 @@
+{
+  "family": "nearest_rank_percentile",
+  "user": "Найди процентиль от 1 до 100 методом ближайшего ранга: используй элемент с номером ceil(p·n/100) с единицы в отсортированном списке. Для пустого списка верни null.",
+  "query": "процентиль по методу ближайшего ранга",
+  "errors": [
+    "missing_comma",
+    "unquoted_required",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "nearest_rank_percentile",
+    "description": "Вычисляет процентиль целочисленной выборки.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "p": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "values",
+        "p"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    values = sorted(arguments['values'])\n    if not values:\n        return None\n    rank = (int(arguments['p']) * len(values) + 99) // 100\n    return values[rank - 1]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "values": [
+          8,
+          1,
+          7,
+          2
+        ],
+        "p": 50
+      },
+      "expected": 2
+    },
+    {
+      "arguments": {
+        "values": [],
+        "p": 25
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "values": [
+          5,
+          -1,
+          6
+        ],
+        "p": 100
+      },
+      "expected": 6
+    },
+    {
+      "arguments": {
+        "values": [
+          9,
+          3,
+          2
+        ],
+        "p": 1
+      },
+      "expected": 2
+    }
+  ]
+}

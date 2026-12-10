@@ -1,0 +1,102 @@
+{
+  "family": "linear_convolution",
+  "user": "Посчитай дискретную линейную свёртку двух целочисленных списков. Для выходного индекса k суммируй a[i]·b[j] по i+j=k. Если один список пуст, верни пустой список.",
+  "query": "дискретная линейная свёртка",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "linear_convolution",
+    "description": "Вычисляет свёртку двух последовательностей.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "b": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "source": "def run(arguments):\n    a, b = arguments['a'], arguments['b']\n    if not a or not b:\n        return []\n    out = [0] * (len(a) + len(b) - 1)\n    for i, x in enumerate(a):\n        for j, y in enumerate(b):\n            out[i+j] += int(x) * int(y)\n    return out"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "a": [
+          1,
+          2
+        ],
+        "b": [
+          3,
+          4
+        ]
+      },
+      "expected": [
+        3,
+        10,
+        8
+      ]
+    },
+    {
+      "arguments": {
+        "a": [],
+        "b": [
+          2
+        ]
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "a": [
+          -2
+        ],
+        "b": [
+          1,
+          0,
+          3
+        ]
+      },
+      "expected": [
+        -2,
+        0,
+        -6
+      ]
+    },
+    {
+      "arguments": {
+        "a": [
+          0
+        ],
+        "b": [
+          0
+        ]
+      },
+      "expected": [
+        0
+      ]
+    }
+  ]
+}

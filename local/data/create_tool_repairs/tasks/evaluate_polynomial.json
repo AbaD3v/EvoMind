@@ -1,0 +1,78 @@
+{
+  "family": "evaluate_polynomial",
+  "user": "Вычисли многочлен в целой точке x. Коэффициенты идут от старшей степени к свободному члену. Пустой список задаёт нулевой многочлен.",
+  "query": "вычисление многочлена по схеме Горнера",
+  "errors": [
+    "literal_newline",
+    "unquoted_type",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "evaluate_polynomial",
+    "description": "Подставляет x в многочлен.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "coefficients": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "coefficients",
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer"
+    },
+    "source": "def run(arguments):\n    x = int(arguments['x'])\n    value = 0\n    for coefficient in arguments['coefficients']:\n        value = value * x + int(coefficient)\n    return value"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "coefficients": [
+          2,
+          0,
+          -3
+        ],
+        "x": 4
+      },
+      "expected": 29
+    },
+    {
+      "arguments": {
+        "coefficients": [],
+        "x": -2
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "coefficients": [
+          7
+        ],
+        "x": 999
+      },
+      "expected": 7
+    },
+    {
+      "arguments": {
+        "coefficients": [
+          1,
+          2,
+          3
+        ],
+        "x": -2
+      },
+      "expected": 3
+    }
+  ]
+}

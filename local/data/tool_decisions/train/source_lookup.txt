@@ -1,0 +1,10 @@
+Покажи код сохранённого инструмента rotate_square, который поворачивает матрицу. | {"route":"tool_details","tools":["rotate_square","spiral_readout"]}
+Пришли исходник инструмента mask_identifier из библиотеки, чтобы я мог его прочитать. | {"route":"tool_details","tools":["mask_identifier","ascii_slug"]}
+Дай детали инструмента сокращения дроби из каталога. Нужны версии, входная схема и исходный код. | {"route":"tool_details","tools":["reduce_fraction","euclidean_division_parts"]}
+Для ревью выведи код инструмента first_fit_bins. Запустить на данных попрошу потом. | {"route":"tool_details","tools":["first_fit_bins","box_count"]}
+Покажите подробности сохранённого инструмента shift_clock, особенно структуру входных полей. | {"route":"tool_details","tools":["duration_parts","shift_clock"]}
+Скинь исходник инструмента, который строит буквенные имена столбцов таблицы. Он уже в библиотеке. | {"route":"tool_details","tools":["sheet_column_label","records_to_columns"]}
+Пришли код инструмента mutual_links. Хочу проверить, как в нём учитываются дубликаты связей. | {"route":"tool_details","tools":["mutual_links","shortest_hops"]}
+Дай код инструмента для поиска первой позиции минимума, если он есть в каталоге. | {"route":"tool_details","tools":["first_minimum_index","strict_peak_indices"]}
+Покажи исходник инструмента xml_text_escape вместе со схемой входа, который мы храним. | {"route":"tool_details","tools":["xml_text_escape","csv_field"]}
+Раскрой детали инструмента ragged_column_totals из библиотеки. Интересует, что именно он возвращает. | {"route":"tool_details","tools":["ragged_column_totals","stock_totals"]}

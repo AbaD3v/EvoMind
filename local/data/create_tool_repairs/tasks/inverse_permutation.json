@@ -1,0 +1,85 @@
+{
+  "family": "inverse_permutation",
+  "user": "Восстанови обратную перестановку по списку индексов с нуля. Если вход не является перестановкой 0…n−1, верни null.",
+  "query": "обращение перестановки индексов",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "inverse_permutation",
+    "description": "Вычисляет обратную перестановку и распознаёт неверный вход.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "order"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    order = [int(i) for i in arguments['order']]\n    if sorted(order) != list(range(len(order))):\n        return None\n    inverse = [0] * len(order)\n    for n, target in enumerate(order):\n        inverse[target] = n\n    return inverse"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "order": [
+          2,
+          0,
+          1
+        ]
+      },
+      "expected": [
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "arguments": {
+        "order": []
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "order": [
+          0,
+          0
+        ]
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "order": [
+          -1,
+          0
+        ]
+      },
+      "expected": null
+    }
+  ]
+}

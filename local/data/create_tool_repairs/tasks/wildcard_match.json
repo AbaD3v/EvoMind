@@ -1,0 +1,65 @@
+{
+  "family": "wildcard_match",
+  "user": "Проверь, подходит ли вся строка под шаблон. ? означает один любой символ, * — любое число символов, остальные совпадают буквально. Регистр значим.",
+  "query": "проверка строки по маске со звёздочкой и вопросом",
+  "errors": [
+    "missing_colon",
+    "single_quoted_name",
+    "invalid_source_escape"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "wildcard_match",
+    "description": "Проверяет полное совпадение строки с шаблоном.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "pattern": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "pattern"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "boolean"
+    },
+    "source": "def run(arguments):\n    text = arguments['text']\n    row = [True] + [False] * len(text)\n    for token in arguments['pattern']:\n        new = [row[0] and token == '*']\n        for j, ch in enumerate(text, 1):\n            if token == '*':\n                new.append(row[j] or new[-1])\n            else:\n                new.append(row[j-1] and (token == '?' or token == ch))\n        row = new\n    return row[-1]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "abcde",
+        "pattern": "a*?e"
+      },
+      "expected": true
+    },
+    {
+      "arguments": {
+        "text": "ab",
+        "pattern": "?a"
+      },
+      "expected": false
+    },
+    {
+      "arguments": {
+        "text": "",
+        "pattern": "**"
+      },
+      "expected": true
+    },
+    {
+      "arguments": {
+        "text": "aA",
+        "pattern": "aa"
+      },
+      "expected": false
+    }
+  ]
+}

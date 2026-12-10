@@ -1,0 +1,106 @@
+{
+  "family": "knapsack_value",
+  "user": "В рюкзак можно положить каждый предмет не более одного раза. Вычисли наибольшую суммарную ценность при ограничении веса. Каждый предмет задан парой [вес, ценность].",
+  "query": "наибольшая ценность рюкзака с выбором 0 или 1",
+  "errors": [
+    "literal_newline",
+    "unquoted_max_items",
+    "truncated_object"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "knapsack_value",
+    "description": "Решает задачу о рюкзаке для одноразовых предметов.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "items",
+        "capacity"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": "def run(arguments):\n    capacity = int(arguments['capacity'])\n    best = [0] * (capacity + 1)\n    for item in arguments['items']:\n        weight, value = map(int, item)\n        for limit in range(capacity, weight - 1, -1):\n            best[limit] = max(best[limit], best[limit - weight] + value)\n    return best[capacity]"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "items": [
+          [
+            2,
+            6
+          ],
+          [
+            3,
+            8
+          ],
+          [
+            4,
+            9
+          ]
+        ],
+        "capacity": 5
+      },
+      "expected": 14
+    },
+    {
+      "arguments": {
+        "items": [
+          [
+            2,
+            6
+          ]
+        ],
+        "capacity": 4
+      },
+      "expected": 6
+    },
+    {
+      "arguments": {
+        "items": [],
+        "capacity": 3
+      },
+      "expected": 0
+    },
+    {
+      "arguments": {
+        "items": [
+          [
+            2,
+            7
+          ]
+        ],
+        "capacity": 0
+      },
+      "expected": 0
+    }
+  ]
+}

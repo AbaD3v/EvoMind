@@ -1,0 +1,78 @@
+{
+  "family": "strict_majority",
+  "user": "По списку голосов верни имя кандидата, набравшего строго больше половины всех голосов. Если такого кандидата нет, верни null.",
+  "query": "кандидат со строгим большинством голосов",
+  "errors": [
+    "trailing_comma",
+    "missing_schema_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "strict_majority",
+    "description": "Определяет обладателя абсолютного большинства.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "votes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "votes"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": "def run(arguments):\n    votes = arguments['votes']\n    balance = 0\n    candidate = None\n    for vote in votes:\n        if balance == 0:\n            candidate = vote\n        balance += 1 if vote == candidate else -1\n    return candidate if candidate is not None and votes.count(candidate) * 2 > len(votes) else None"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "votes": [
+          "b",
+          "a",
+          "a"
+        ]
+      },
+      "expected": "a"
+    },
+    {
+      "arguments": {
+        "votes": [
+          "x",
+          "y"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "votes": []
+      },
+      "expected": null
+    },
+    {
+      "arguments": {
+        "votes": [
+          "",
+          "a",
+          ""
+        ]
+      },
+      "expected": ""
+    }
+  ]
+}

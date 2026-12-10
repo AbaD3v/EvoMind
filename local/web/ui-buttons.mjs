@@ -1,21 +1,31 @@
 import { uiLayout } from "./ui-layout.mjs";
+import { trashConfirmationOptions } from "./chat-trash.mjs";
 
-export const BUTTON_PLACES = { header: "Верхняя панель", composer: "Над полем ввода", answer: "Под последним ответом" };
+export const BUTTON_PLACES = { header: "Верхняя панель", composer: "Над полем ввода", answer: "Под последним ответом",
+  history: "В каждой строке истории чатов" };
 export const BUTTON_ACTIONS = {
   open_library: "Открыть библиотеку инструментов",
   new_chat: "Открыть новый чат",
   focus_composer: "Перейти к полю ввода",
   copy_answer: "Скопировать последний ответ",
   jump_latest: "Перейти к последнему сообщению",
+  trash_chat: "Переместить чат в корзину",
 };
-const ICONS = new Set([null, "add", "widgets", "search", "content_copy", "chat_bubble", "arrow_downward", "edit", "download", "upload"]);
-export const BUILTIN_BUTTON_IDS = ["open-library", "new-chat", "rename-chat", "export-chat", "export-chat-backup", "import-chat"];
+const ICONS = new Set([null, "add", "widgets", "search", "content_copy", "chat_bubble", "arrow_downward", "edit", "download", "upload", "delete"]);
+export const HISTORY_FILTERS = ["archive", "trash"];
+export const BUILTIN_BUTTON_IDS = ["open-library", "new-chat", "rename-chat", "export-chat", "export-chat-backup", "import-chat",
+  ...HISTORY_FILTERS.map((view) => `history-${view}`)];
 
 export function uiButton(value) {
-  const { label, placement, action, icon, replaces } = value ?? {};
+  const { label, placement, action, icon, replaces, confirmation } = value ?? {};
   if (typeof label !== "string" || !label.trim() || Array.from(label).length > 36
       || typeof placement !== "string" || !Object.hasOwn(BUTTON_PLACES, placement)
       || typeof action !== "string" || !Object.hasOwn(BUTTON_ACTIONS, action)) return undefined;
+  if (placement === "history" || action === "trash_chat") {
+    const options = trashConfirmationOptions(confirmation);
+    return placement === "history" && action === "trash_chat" && (icon === undefined || icon === "delete") && replaces === undefined
+      ? { label, placement, action, icon: "delete", ...(options !== undefined && { confirmation: options }) } : undefined;
+  }
   if (icon === undefined && replaces === undefined) return { label, placement, action };
   if (replaces === undefined && ICONS.has(icon)) return { label, placement, action, icon };
   return placement === "header" && action === "open_library" && icon === "widgets" && replaces === "open-library"

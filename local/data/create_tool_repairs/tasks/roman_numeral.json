@@ -1,0 +1,59 @@
+{
+  "family": "roman_numeral",
+  "user": "Преобразуй число от 1 до 3999 в каноническую римскую запись с вычитательными парами, например 4 → IV.",
+  "query": "римская запись целого числа",
+  "errors": [
+    "truncated_object",
+    "missing_comma",
+    "unquoted_required"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "roman_numeral",
+    "description": "Форматирует число римскими цифрами.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3999
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "string"
+    },
+    "source": "def run(arguments):\n    n = int(arguments['number'])\n    symbols = [(1000,'M'),(900,'CM'),(500,'D'),(400,'CD'),(100,'C'),(90,'XC'),(50,'L'),(40,'XL'),(10,'X'),(9,'IX'),(5,'V'),(4,'IV'),(1,'I')]\n    out = ''\n    for value, symbol in symbols:\n        count, n = divmod(n, value)\n        out += symbol * count\n    return out"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "number": 4
+      },
+      "expected": "IV"
+    },
+    {
+      "arguments": {
+        "number": 1994
+      },
+      "expected": "MCMXCIV"
+    },
+    {
+      "arguments": {
+        "number": 1
+      },
+      "expected": "I"
+    },
+    {
+      "arguments": {
+        "number": 3999
+      },
+      "expected": "MMMCMXCIX"
+    }
+  ]
+}

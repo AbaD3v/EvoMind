@@ -83,7 +83,7 @@ def chat_answer(item, *, include_workflow_draft=False, include_tool_refs=False):
     value = item.get("result")
     if answer["ok"] and type(value) in (int, float):
         answer["numeric_result"] = compact(value)
-    elif (item["status"] == "passed" and "result" in item and "expression" not in item
+    elif (item["status"] == "passed" and "result" in item and not item.get("approximate")
           and item["operation"] not in ("catalog_view", "tool_details")):
         raw = compact(value)
         if len(raw) <= RESULT_CONTEXT_LIMIT:

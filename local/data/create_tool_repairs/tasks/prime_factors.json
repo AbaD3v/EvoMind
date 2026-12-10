@@ -1,0 +1,73 @@
+{
+  "family": "prime_factors",
+  "user": "Разложи положительное число до миллиона на простые множители по возрастанию с повторами. Для единицы выдай пустой список.",
+  "query": "простые множители с кратностями",
+  "errors": [
+    "invalid_source_escape",
+    "missing_colon",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "prime_factors",
+    "description": "Разлагает целое число на простые множители.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "source": "def run(arguments):\n    n = arguments['number']\n    factors = []\n    d = 2\n    while d * d <= n:\n        while n % d == 0:\n            factors.append(d)\n            n //= d\n        d += 1\n    if n > 1:\n        factors.append(n)\n    return factors"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "number": 60
+      },
+      "expected": [
+        2,
+        2,
+        3,
+        5
+      ]
+    },
+    {
+      "arguments": {
+        "number": 1
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "number": 97
+      },
+      "expected": [
+        97
+      ]
+    },
+    {
+      "arguments": {
+        "number": 49
+      },
+      "expected": [
+        7,
+        7
+      ]
+    }
+  ]
+}

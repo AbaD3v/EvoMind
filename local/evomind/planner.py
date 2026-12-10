@@ -20,6 +20,7 @@ SCHEMA_KEYS = {
     "boolean": set(),
     "null": set(),
 }
+SCHEMA_ANNOTATIONS = {"description", "title"}
 
 
 class PlanRejected(ValueError):
@@ -76,9 +77,9 @@ def normalize_tool_schema(raw):
     kind = raw.get("type") if isinstance(raw, dict) else None
     if not isinstance(kind, str) or kind not in SCHEMA_KEYS:
         raise PlanRejected("Схема инструмента должна использовать простые типы JSON.")
-    if raw.keys() - (SCHEMA_KEYS[kind] | {"type", "description"}):
+    if raw.keys() - (SCHEMA_KEYS[kind] | SCHEMA_ANNOTATIONS | {"type"}):
         raise PlanRejected("Предложенная схема содержит неподдерживаемое ограничение.")
-    schema = {key: value for key, value in raw.items() if key != "description"}
+    schema = {key: value for key, value in raw.items() if key not in SCHEMA_ANNOTATIONS}
     if kind == "object":
         properties = schema.get("properties", {})
         if not isinstance(properties, dict) or schema.get("additionalProperties", False) is not False:

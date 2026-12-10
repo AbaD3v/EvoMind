@@ -1,0 +1,103 @@
+{
+  "family": "character_runs",
+  "user": "Подготовь для повторного использования сжатие строки по сериям. Для каждой группы одинаковых символов подряд выдай объект с полями char и count. Для пустой строки верни пустой список.",
+  "query": "кодирование соседних повторов символов",
+  "errors": [
+    "literal_newline",
+    "missing_comma",
+    "single_quoted_name"
+  ],
+  "target": {
+    "action": "CREATE_TOOL",
+    "name": "character_runs",
+    "description": "Кодирует последовательные серии символов.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "char": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "char",
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "source": "def run(arguments):\n    runs = []\n    for ch in arguments['text']:\n        if runs and runs[-1]['char'] == ch:\n            runs[-1]['count'] += 1\n        else:\n            runs.append({'char': ch, 'count': 1})\n    return runs"
+  },
+  "probes": [
+    {
+      "arguments": {
+        "text": "аабба"
+      },
+      "expected": [
+        {
+          "char": "а",
+          "count": 2
+        },
+        {
+          "char": "б",
+          "count": 2
+        },
+        {
+          "char": "а",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "arguments": {
+        "text": ""
+      },
+      "expected": []
+    },
+    {
+      "arguments": {
+        "text": "!!!"
+      },
+      "expected": [
+        {
+          "char": "!",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "arguments": {
+        "text": " a"
+      },
+      "expected": [
+        {
+          "char": " ",
+          "count": 1
+        },
+        {
+          "char": "a",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
