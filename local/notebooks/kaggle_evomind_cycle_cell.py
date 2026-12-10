@@ -1015,7 +1015,7 @@ bundle = (
     'tzC6nrvvWtAHzNVjPrDI9XEnNLsFr1bn8TJumtu49OIV1Xs0ilboodTZNMzrTrdF+Pbdv20Xs6+XRpe3ZpGRHwj7+s7Ku6fO4hNv'
     'AJ/OXp74fScG9GnM0Atnzy4uLC+cPrnIVsIJJscpTGUTbJKU74ukM53Xce3Iha0d9pHe3hlsS2jwxUGnw1oXVEA2rUUQ6FxrCOx/'
     'Ut/QkUOWu4g20t9b7cHFTlLP0E0NiT5RLTxraT2Dfv/ytbSe7kbnQnvQutrdoBxStjY6PWllrnjap/VL7dEzVjQm2+X5JQIsWlhZ'
-    'WXz37Ar4DrzkZJult76zuNI6d+b8slv/7Lt3Fk6/dWpxOZGA1tYubO70SJpdG75A7vzur5m1tep197L6xjwqna5vdUbXr7QHNVuq'
+    'WXz37Ar4DrziZJult76zuNI6d+b8slv/7Lt3Fk6/dWpxOZGA1tYubO70SJpdG75A7vzur5m1tep197L6xjwqna5vdUbXr7QHNVuq'
     'wUKN2n5Frg0dt9sw7m2w6SSjCmsWbrHGAFUHH6NaB4AwQOlSQUXPA9ZKiHm9ol0kBPfzS0oTqPLIg1FAvAm+AgVqXdv8vdqIAmFv'
     'YfuPJHCDlSzgtKXiaRkatUhzRIcBbQ9PfoYKjw9IQ/wz0aCQmIh7nIrdQG8DtDtWSM9LyAG6q7yd/QeuxE3s+i2BXoXufQlR/gSx'
     'AO4JP9ceF+7i0FuZavrYvb1BACQ0zV9h4sY9aAJTMowKS39EKq3Ih+KGYJQA7sE9Us0ZBBPSAj3+/BgvC6rwnvyMUt2hJmn/yWc0'
@@ -1217,7 +1217,7 @@ bundle = (
     'YQDL75AfvYNxi3sC8hzVCJ5o7I6buE56pxndc4vW8fj3bErZ8+gR7k84GWevOX6hd+zJT1xbDxFcF/YhWAaDPc5tX4JlAyCKitpK'
     'sF/VZqggIstNHNoDj7DDIbe3GN9C5SPOJtV9wCeKMw9SkkGfhpkCcx8KloZoAQOuc5r1WGdH/sSna+Y40fsKRCTOR+fa/QxJAoJA'
     '3WGYrgOUx+6Rygh8AeqqOfKyzwTmspdvrAkmKBg/Z08+4Yzmdz1itSR51yA6Fi88BuhgaqH6ZJLWYOk7OB9fBuQPwq0wCZnqNl+7'
-    'TmoLmxlPn9sZR8b/Lx6GK4mwhAUA'
+    'TmoLmxlPn9sZR8b/LzbqRhGwhAUA'
 )
 src = work / "evomind-cycle"
 for name, source in json.loads(gzip.decompress(base64.b64decode(bundle))).items():

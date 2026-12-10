@@ -16,8 +16,8 @@ APPEARANCE_SCHEMA = {
         "chat_width": {"enum": ["narrow", "normal", "wide"]},
     },
 }
-UI_PLAN_ATTEMPTS = 3
-WIDGET_SOURCE_ATTEMPTS = 3
+UI_PLAN_ATTEMPTS = 5
+WIDGET_SOURCE_ATTEMPTS = 5
 WIDGET_HANDLER = re.compile(r"\bfunction\s+update\s*\(|\b(?:const|let|var)\s+update\s*=")
 
 APPEARANCE_INSTRUCTIONS = (

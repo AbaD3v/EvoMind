@@ -929,15 +929,19 @@ class LocalChatTests(unittest.TestCase):
         changes = [{"op": "update", "id": "new-chat", "patch": {"label": "Новый диалог"}},
                    {"op": "remove", "id": "export-chat"}]
 
+        attempts = []
+
         class Model:
             def __call__(self, messages, schema):
-                prompt = json.loads(messages[-1]["content"])
-                return json.dumps({"changes": changes if "review_issue" in prompt else changes[:1]})
+                attempts.append(json.loads(messages[-1]["content"]))
+                return json.dumps({"changes": changes if len(attempts) == 5 else changes[:1]})
 
             def review_chain(self, messages, schema):
                 return json.dumps({"requested_count": 2, "verdict": "complete"})
 
         self.assertEqual(plan_ui_edits(Model(), "Переименуй Новый чат и убери Скачать чат", inventory), changes)
+        self.assertEqual(len(attempts), 5)
+        self.assertTrue(all("review_issue" in attempt for attempt in attempts[1:]))
 
     def test_editor_previews_mixed_layout_moves_and_new_blocks_with_undo(self):
         block = {"type": "quick_prompts", "title": "Быстрые запросы", "placement": "sidebar_top",
@@ -983,16 +987,21 @@ class LocalChatTests(unittest.TestCase):
         code = {"html": "<button data-action='next'>+1</button><output data-bind='n'></output>",
                 "css": "button { color: dodgerblue }",
                 "js": "function update(action, values, state) { return {n: (state.n || 0) + (action === 'next')}; }"}
+        attempts = []
+
         class Model:
             def __call__(self, messages, schema):
                 return json.dumps({"changes": [{"op": "add_block", "block": block}]})
 
             def write_widget(self, messages, schema):
-                source = code if len(messages) > 2 else {**code, "js": ""}
+                attempts.append(messages[-1]["content"])
+                source = code if len(attempts) == 5 else {**code, "js": ""}
                 return json.dumps(source)
 
         changes = plan_ui_edits(Model(), "Сделай счётчик", [], [])
         self.assertEqual(changes[0]["block"], {**block, **code})
+        self.assertEqual(len(attempts), 5)
+        self.assertTrue(all("Исправь исходники" in attempt for attempt in attempts[1:]))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             editor = LocalUIButtons(root)
@@ -1036,9 +1045,12 @@ class LocalChatTests(unittest.TestCase):
         source = {"html": '<button data-action="start">Начать</button>', "css": "button { color: white; }",
                   "js": "function update(action, values, state) { return {}; }"}
         failure = "Действие start. Обработчик вернул некорректное число."
-        repaired = []
 
         class Model:
+            def __init__(self, success_at):
+                self.success_at = success_at
+                self.repairs = []
+
             def __call__(self, messages, schema):
                 return '{"operation":"edit_ui"}'
 
@@ -1053,16 +1065,20 @@ class LocalChatTests(unittest.TestCase):
             def write_widget(self, messages, schema):
                 context = json.loads(messages[1]["content"])
                 if "browser_error" in context:
-                    repaired.append(context["browser_error"])
+                    self.repairs.append(context["browser_error"])
+                attempt = len(self.repairs) + 1
+                if attempt == self.success_at:
                     return json.dumps(source)
-                return json.dumps({**source, "js": "function update(action) { return { count: action === 'start' ? NaN : 0 }; }"})
+                broken = "function update(action) { return { count: action === 'start' ? NaN : 0 }; }"
+                return json.dumps({**source, "js": f"{broken} // candidate {attempt}"})
 
-        for autonomous in (False, True):
-            with self.subTest(autonomous=autonomous), tempfile.TemporaryDirectory() as directory:
+        for autonomous, success_at in ((False, 2), (True, 5), (True, None)):
+            with self.subTest(autonomous=autonomous, success_at=success_at), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 output = root / FILENAME
                 library = SpaceLibrary(root / "tools.sqlite")
-                with running_server(Model(), library, ui_directory=root) as base:
+                model = Model(success_at)
+                with running_server(model, library, ui_directory=root) as base:
                     def post(path, payload):
                         request = Request(f"{base}{path}", json.dumps(payload).encode(), {"Content-Type": "application/json"})
                         return urlopen(request, timeout=6)
@@ -1079,17 +1095,26 @@ class LocalChatTests(unittest.TestCase):
                             if frame["type"] != "ui_check":
                                 continue
                             self.assertFalse(output.exists())
-                            if frame["number"] == 1:
-                                self.assertIn("NaN", frame["widgets"][0]["block"]["js"])
-                                observed = {"index": 0, "reason": failure}
-                            else:
+                            if frame["number"] == success_at:
                                 self.assertEqual(frame["widgets"][0]["block"]["js"], source["js"])
                                 observed = None
+                            else:
+                                self.assertIn("NaN", frame["widgets"][0]["block"]["js"])
+                                observed = {"index": 0, "reason": failure}
                             with post(feedback_path, {"request_id": request_id, "number": frame["number"],
                                                       "failure": observed}) as accepted:
                                 self.assertEqual(accepted.status, 202)
+                    check_count = success_at or 5
+                    self.assertEqual([event["number"] for event in events if event["type"] == "ui_check"],
+                                     list(range(1, check_count + 1)))
+                    self.assertEqual(model.repairs, [failure] * (check_count - 1))
+                    if success_at is None:
+                        self.assertFalse(events[-1]["ok"], events[-1])
+                        self.assertIn("После 5 проверок", events[-1]["text"])
+                        self.assertIn(failure, events[-1]["text"])
+                        self.assertFalse(output.exists())
+                        continue
                     self.assertTrue(events[-1]["ok"], events[-1])
-                    self.assertEqual([event["number"] for event in events if event["type"] == "ui_check"], [1, 2])
                     self.assertEqual(output.exists(), autonomous)
                     self.assertEqual(events[-1].get("ui_applied", False), autonomous)
                     if autonomous:
@@ -1099,7 +1124,6 @@ class LocalChatTests(unittest.TestCase):
                         self.assertEqual(editor.undo(state["revision"])["layout"]["blocks"], [])
                     else:
                         self.assertEqual(events[-1]["ui_code_proposal"]["changes"], [{"op": "add_block", "block": {**block, **source}}])
-        self.assertEqual(repaired, [failure, failure])
 
     def test_followup_revises_latest_preview_in_place_and_preserves_sibling_edits(self):
         block = {"type": "widget", "placement": "chat_bottom", "title": "Конвертер",
