@@ -31,8 +31,8 @@ APPEARANCE_INSTRUCTIONS = (
 
 LIBRARY_BUTTON_REQUEST = re.compile(
     r"\s*(?:пожалуйста,?\s+)?(?:добавь(?:те)?|создай(?:те)?)\s+в\s+(?:шапку|верхнюю\s+панель)\s+"
-    r'кнопку\s+(?:«[^»\r\n]{1,36}»|"[^"\r\n]{1,36}")'
-    r"(?:\s+с\s+иконкой\s+(?:из\s+четыр[её]х\s+плиток|widgets))?[.!]\s*"
+    r'кнопку\s+(?:«(?P<guillemet_label>[^»\r\n]{1,36})»|"(?P<quoted_label>[^"\r\n]{1,36})")'
+    r"(?P<icon>\s+с\s+иконкой\s+(?:из\s+четыр[её]х\s+плиток|widgets))?[.!]\s*"
     r"(?:пусть\s+она\s+открывает|она\s+должна\s+открывать|кнопка\s+должна\s+открывать)\s+"
     r"библиотеку\s+инструментов[.!]?\s*",
     re.IGNORECASE,
@@ -185,8 +185,9 @@ UI_BUTTON_INSTRUCTIONS = (
     "Выдели все запрошенные изменения, включая действия после «и», «затем» и в отдельных предложениях. "
     "Каждая затронутая кнопка или блок должны получить свою операцию. Не придумывай дополнительные изменения. "
     "В ui_buttons перечислены доступные кнопки и их id, надписи, места и иконки. "
-    "Для каждой добавленной кнопки верни add с button. Для изменения существующей верни update с её id и patch. "
-    "В patch укажи только поля, которые просили изменить. Для удаления кнопки верни remove с её id. "
+    "Для каждой добавленной кнопки верни add с button, даже если кнопка с тем же действием уже есть. "
+    "Для изменения существующей верни update с её id и patch. В patch укажи только запрошенные поля. "
+    "Для удаления кнопки верни remove с её id. Поле replaces не входит в операции add и update. "
     "history-trash открывает корзину над списком чатов, history-archive открывает архив. "
     "Кнопка корзины и иконки с action=trash_chat у отдельных чатов — разные элементы. "
     "Если пользователь поручает выбрать другое название, придумай подходящую краткую подпись и передай её в patch.label. "
@@ -201,7 +202,8 @@ UI_BUTTON_INSTRUCTIONS = (
     "Для удаления чата через иконку в каждой строке истории добавь одну кнопку с placement=history, action=trash_chat "
     "и icon=delete. Она позволяет переместить выбранный чат в корзину. Если пользователь просит спросить перед "
     "удалением, обнови существующую кнопку с action=trash_chat по её id. Передай patch с confirmation=true. "
-    "confirmation=false отключает диалог. Для своего текста или акцента укажи объект confirmation с нужными полями "
+    "Поле confirmation относится только к action=trash_chat. Значение false отключает диалог удаления. "
+    "Для своего текста или акцента укажи объект confirmation с нужными полями "
     "title, message, confirm_label, cancel_label, accent. В тексте {chat} подставит название выбранного чата. "
     "Дословно переноси явно заданные надписи целиком. В объекте confirmation можно менять отдельные поля. "
     "Сведения о текущем диалоге есть в ui_buttons. Не повторяй уже применённые настройки в качестве правки. "
@@ -374,6 +376,21 @@ def revise_widget(generate, question, changes, index, mode, *, feedback=None):
 
 
 def plan_ui_edits(generate, question, inventory, layout=None, *, validate=None, improve=False, appearance=None):
+    library_button = LIBRARY_BUTTON_REQUEST.fullmatch(question) if not improve else None
+    if library_button:
+        label = (library_button["guillemet_label"] or library_button["quoted_label"]).strip()
+        if not label:
+            raise UIEditRejected("Укажи надпись новой кнопки.")
+        button = {"label": label, "placement": "header", "action": "open_library"}
+        if library_button["icon"]:
+            button["icon"] = "widgets"
+        changes = [{"op": "add", "button": button}]
+        if validate is not None:
+            try:
+                validate(changes)
+            except ValueError as error:
+                raise UIEditRejected(str(error)) from error
+        return changes
     if getattr(generate, "tools_only", False) and HISTORY_TRASH_REQUEST.fullmatch(question):
         if any(button.get("placement") == "history" for button in inventory):
             raise UIEditRejected("В каждой строке истории уже есть кнопка удаления чата.")

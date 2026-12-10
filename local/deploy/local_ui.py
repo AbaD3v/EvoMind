@@ -259,10 +259,6 @@ class LocalUIButtons:
                 patch["label"] = _checked_label(patch["label"])
             builtin = target in UI_BUILTINS
             old = {**UI_BUILTINS[target], **overrides.get(target, {})} if builtin else custom[target]
-            if isinstance(patch.get("confirmation"), dict):
-                previous_confirmation = old.get("confirmation")
-                inherited = previous_confirmation if isinstance(previous_confirmation, dict) else {}
-                patch["confirmation"] = {**inherited, **_checked_confirmation(patch["confirmation"])}
             if builtin:
                 overrides[target] = {**overrides.get(target, {}), **({"hidden": True} if operation == "remove" else patch)}
             elif operation == "remove":
@@ -271,6 +267,15 @@ class LocalUIButtons:
                     overrides["open-library"] = {"hidden": True, **overrides.get("open-library", {})}
             else:
                 button = {**old, **patch}
+                if button["action"] != "trash_chat":
+                    if "confirmation" in patch:
+                        raise ValueError("Убери поле confirmation из правки этой кнопки. "
+                                         "Оно доступно только для действия trash_chat.")
+                    button.pop("confirmation", None)
+                elif isinstance(patch.get("confirmation"), dict):
+                    previous_confirmation = old.get("confirmation")
+                    inherited = previous_confirmation if isinstance(previous_confirmation, dict) else {}
+                    button["confirmation"] = {**inherited, **_checked_confirmation(patch["confirmation"])}
                 if "replaces" in button and (button["placement"], button["action"], button.get("icon")) != (
                     "header", "open_library", "widgets"
                 ):

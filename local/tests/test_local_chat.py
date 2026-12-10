@@ -758,6 +758,11 @@ class LocalChatTests(unittest.TestCase):
                 return json.dumps({"operation": "edit_ui"})
             workspace = json.loads(messages[-1]["content"])
             self.assertIn({**button, "id": "custom:1", "builtin": False}, workspace["ui_buttons"])
+            if "review_issue" not in workspace:
+                return json.dumps({"changes": [
+                    {"op": "update", "id": "custom:1", "patch": {"icon": "widgets", "confirmation": False}}, changes[1],
+                ]})
+            self.assertIn("Убери поле confirmation", workspace["review_issue"])
             return json.dumps({"changes": changes})
 
         with tempfile.TemporaryDirectory() as directory:
@@ -848,6 +853,31 @@ class LocalChatTests(unittest.TestCase):
         self.assertEqual(route(combined, regular_route, {}, [], interactive=True, workspace=workspace),
                          {"operation": "direct_answer"})
         self.assertEqual(route(question, regular_route, {}, [], interactive=True), {"operation": "direct_answer"})
+
+    def test_explicit_add_library_preview_keeps_an_existing_library_button(self):
+        question = ('Добавь в шапку кнопку «Библиотека расчётов» с иконкой из четырёх плиток. '
+                    'Пусть она открывает библиотеку инструментов.')
+        existing = {"label": "Мои инструменты", "placement": "header", "action": "open_library",
+                    "icon": "widgets", "replaces": "open-library"}
+        addition = {"label": "Библиотека расчётов", "placement": "header", "action": "open_library", "icon": "widgets"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            editor = LocalUIButtons(root)
+            source = root / FILENAME
+            before = f'export default {json.dumps({"buttons": [existing], "previous": []})};\n'
+            source.write_text(before, encoding="utf-8")
+            library = SpaceLibrary(root / "tools.sqlite")
+            with running_server(None, library, ui_directory=root, tools_only=True) as base:
+                data = {"message": question, "workspace": {"ui_editor": True}}
+                request = Request(base + "/api/chat", json.dumps(data).encode(), {"Content-Type": "application/json"})
+                with urlopen(request, timeout=6) as response:
+                    answer = [json.loads(line) for line in response][-1]
+                self.assertTrue(answer["ok"], answer)
+                proposal = answer["ui_code_proposal"]
+                self.assertEqual(proposal["changes"], [{"op": "add", "button": addition}])
+                self.assertEqual(proposal["screen"]["buttons"], [existing, addition])
+                self.assertEqual(editor.read()["buttons"], [existing])
+                self.assertEqual(source.read_text(encoding="utf-8"), before)
 
     def test_history_trash_button_request_previews_a_row_action_before_applying(self):
         question = "в левом сайдбаре добавь кнопку удалить чат в иконку каждого чата"
